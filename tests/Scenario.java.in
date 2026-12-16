@@ -1,0 +1,157 @@
+package io.lan.batterylink;
+import java.util.*;
+import java.util.concurrent.Executor;
+import io.lan.batterylink.Wire.Report;
+
+class SharedPreferences {
+    Map<String,Object> state=new HashMap<>();
+    class Editor{
+        Editor remove(String key){state.remove(key);return this;}
+        Editor putString(String k,String v){state.put(k,v);return this;}
+        Editor putLong(String k,long v){state.put(k,v);return this;}
+        Editor putInt(String k,int v){state.put(k,v);return this;}
+        Editor putBoolean(String k,boolean v){state.put(k,v);return this;}
+        void apply(){}
+    }
+    Editor edit(){return new Editor();}
+    boolean contains(String k){return state.containsKey(k);}
+    int getInt(String k,int d){return (int)state.getOrDefault(k,d);}
+    boolean getBoolean(String k,boolean d){return (boolean)state.getOrDefault(k,d);}
+    long getLong(String k,long d){return (long)state.getOrDefault(k,d);}
+    String getString(String k,String d){return (String)state.getOrDefault(k,d);}
+}
+class Context {
+    static int MODE_PRIVATE=0;
+    final SharedPreferences p=new SharedPreferences();
+    SharedPreferences getSharedPreferences(String name,int mode){return p;}
+}
+class Devices { /* MIGRATE */ }
+class Build {static String BRAND="Xiaomi",MODEL="MI 8";}
+class SystemClock { static long elapsedRealtime(){return System.currentTimeMillis();} }
+class Relay {
+    boolean closed;
+    interface Sink {void state(boolean up,int delay);void message(String payload);}
+    Map<String,String> requests=new HashMap<>();
+    int attempts;
+    boolean offline;
+    void publish(String topic,String payload,boolean query,String title)throws Exception{
+        attempts++;
+        if(offline)throw new java.io.IOException();
+        if(title==null||title.isEmpty())throw new AssertionError();
+    }
+    void publish(String topic,String payload,boolean query){
+        if(!query)throw new AssertionError();
+        requests.put(topic,payload);
+    }
+}
+class NotificationManager {
+    Set<String> visible=new HashSet<>();
+    void cancel(String tag,int id){visible.remove(tag);}
+}
+public class Scenario {
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    static void days()throws Exception{
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
+        long midnight=java.time.LocalDate.of(2026,12,16).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        Monitor phone=new Monitor();
+        check(phone.schedule.valid() && phone.schedule.count()==72);
+        for(int m=0;m<1440;m++){
+            phone.simTime=midnight+m*60000L;
+            int before=phone.relay.attempts;
+            phone.send(false,false);
+            boolean day=m>=420&&m<1380;
+            check(phone.relay.attempts-before==(m%(day?15:60)==0?1:0));
+        }
+        check(phone.relay.attempts==72 && phone.detailReads==72);
+        phone.level=20;phone.send(false,false);phone.send(false,false);
+        check(phone.relay.attempts==73);
+        phone.level=10;phone.send(false,false);check(phone.relay.attempts==74);
+        phone.charging=true;phone.send(false,false);check(phone.relay.attempts==75);
+        phone.simTime+=6*3600000L;phone.send(false,false);phone.send(false,false);
+        check(phone.relay.attempts==76);
+        Monitor delayed=new Monitor();delayed.simTime=midnight;delayed.relay.offline=true;
+        delayed.send(false,false);delayed.simTime+=30000;delayed.send(false,false);
+        check(delayed.relay.attempts==1);
+        delayed.level=9;delayed.send(false,false);check(delayed.relay.attempts==2);
+        delayed.relay.offline=false;delayed.simTime+=120000;delayed.send(false,false);
+        check(delayed.sent.level==9);
+        for(Plan p:Arrays.asList(new Plan(420,1380,10,30),new Plan(1237,495,16,43),new Plan(360,1320,6,20))){
+            int actual=0;
+            for(int m=0;m<1440;m++)if(p.remaining(m)==1)actual++;
+            check(p.valid()&&p.count()==actual);
+        }
+        check(!new Plan(420,1380,1,1).valid() && !new Plan(420,420,15,60).valid());
+        Monitor budget=new Monitor();
+        for(int i=0;i<220;i++)check(budget.reserve(false,false));
+        check(!budget.reserve(false,false)&&budget.reserve(false,true));
+        System.out.println("PASS 1440-minute simulation, 72 reports, low alerts, charging, missed slots, retry, overnight custom times and quota");
+    }
+    public static void main(String[] args)throws Exception {
+        days();
+        long t=System.currentTimeMillis()-30000;
+        String a=Wire.generate(),b=Wire.generate(),c=Wire.generate();
+        Wire A=new Wire(a),B=new Wire(b),C=new Wire(c);
+        Context older=new Context();
+        older.p.edit().putBoolean("on",true).putBoolean("sender",true).putString("code",a).apply();
+        SharedPreferences migrated=Devices.prefs(older);
+        check(migrated.getString("mine","").equals(a) && migrated.getBoolean("sharing",false) && !migrated.contains("extra"));
+        Context receiver=new Context();
+        receiver.p.edit().putString("code",a).putBoolean("sender",false).putLong("time",t).putInt("level",77).apply();
+        SharedPreferences migratedReceiver=Devices.prefs(receiver);
+        check(Devices.peers(migratedReceiver).equals(Arrays.asList(a)));
+        check(A.open(migratedReceiver.getString("data"+A.topic,"")).level==77);
+        Monitor viewer=new Monitor(),second=new Monitor(),reverse=new Monitor();
+        Monitor.Peer va=viewer.new Peer(a),vb=viewer.new Peer(b),sa=second.new Peer(a),back=reverse.new Peer(c);
+        va.ask();vb.ask();back.ask();
+        check(A.request(viewer.relay.requests.get(A.requests),0,System.currentTimeMillis())>0);
+        check(B.request(viewer.relay.requests.get(B.requests),0,System.currentTimeMillis())>0);
+        check(C.request(reverse.relay.requests.get(C.requests),0,System.currentTimeMillis())>0);
+        Wire.Stats s=new Wire.Stats(650000,111,222,333,444,267,0);
+        String one=A.seal(new Report(++t,20,false,false,s));
+        va.message(one);sa.message(one);vb.message(one);va.message(one);
+        check(viewer.events.size()==1 && second.events.size()==1 && !viewer.p.contains("data"+B.topic));
+        vb.message(B.seal(new Report(++t,9,false,false,s)));
+        check(viewer.manager.visible.size()==2);
+        va.message(A.seal(new Report(++t,19,true,false,s)));
+        check(viewer.manager.visible.equals(Collections.singleton(B.topic)) && second.manager.visible.size()==1);
+        back.message(C.seal(new Report(++t,79,false,true,s)));
+        check(reverse.events.size()==1 && reverse.events.get(0).test);
+        vb.message(B.seal(new Report(t-5000000,99,true,false,s)));
+        vb.message("corrupt");
+        check(viewer.p.getInt("level"+B.topic,0)==9);
+        check(A.open(viewer.p.getString("data"+A.topic,"")).stats.space==333);
+        viewer.p.edit().putString("name"+A.topic,"设备 1").apply();
+        String state=A.seal(new Report(++t,42,true,false,s));
+        va.message(state,A.label("小米 8",state));
+        check(Devices.alias(viewer.p,A.topic).equals("小米 8"));
+        viewer.p.edit().putString("name"+A.topic,"工作手机").apply();
+        check(Devices.alias(viewer.p,A.topic).equals("工作手机"));
+        for(int i=2;i<36;i++)check(viewer.reserve());
+        check(!viewer.reserve());
+        va.message(A.seal(new Report(++t,7,false,false,s)));
+        check(viewer.manager.visible.size()==2);
+        System.out.println("PASS migration, refresh requests, multi-device routing, independent alerts, replay, quota and offline records");
+    }
+}
+class Monitor {
+    SharedPreferences p=new SharedPreferences();
+    Plan schedule=Devices.plan(p);
+    long simTime,lastReply,retryAt;
+    int level=82,retrySeconds=60,detailReads;
+    boolean detailed=true,charging;
+    Wire mine=new Wire(Wire.generate());
+    Report sent;
+    Report sample(boolean test,boolean details){
+        if(details)detailReads++;
+        return new Report(simTime,level,charging,test,details?new Wire.Stats(100,5,10,10,20,275,0):null);
+    }
+    void scheduleAt(long t){}
+    Relay relay=new Relay();
+    NotificationManager manager=new NotificationManager();
+    Executor queries=Runnable::run;
+    List<Report> events=new ArrayList<>();
+    void main(Runnable r){r.run();}
+    void put(String k,String v){p.edit().putString(k,v).apply();}
+    NotificationManager getSystemService(Class<?> cls){return manager;}
+    void show(Monitor c,Report r,String tag,String name,boolean local){events.add(r);manager.visible.add(tag);}
+    void updateNote(){}

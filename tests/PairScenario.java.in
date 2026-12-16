@@ -1,0 +1,152 @@
+package io.lan.batterylink;
+import java.util.*;
+import java.util.concurrent.*;
+import java.security.KeyPair;
+import com.google.zxing.common.BitMatrix;
+
+// Real PairFlow with UI stubs, deterministic queued work and an in-memory transport.
+class Handler {
+    Handler(Object l){}
+    void post(Runnable r){Relay.queue.add(r);}
+    void removeCallbacksAndMessages(Object o){}
+    void postDelayed(Runnable r,long ms){}
+}
+class Looper{static Object getMainLooper(){return null;}}
+class QueueTasks{
+    void execute(Runnable r){Relay.queue.add(r);}
+    void shutdownNow(){}
+}
+class Relay {
+    static Deque<Runnable> queue=new ArrayDeque<>();
+    static void drain(){while(!queue.isEmpty())queue.remove().run();}
+    static Map<String,List<Runnable>> subscribers=new HashMap<>();
+    static Map<String,String> cached=new HashMap<>();
+    static String drop="";
+    boolean closed;
+    interface Sink{void state(boolean up,int delay);void message(String payload);}
+    void close(){closed=true;}
+    void publish(String topic,String payload,boolean query){
+        if(closed||topic.equals(drop))return;
+        cached.put(topic,payload);
+        queue.addAll(subscribers.getOrDefault(topic,Collections.emptyList()));
+    }
+    void listen(String topic,boolean query,Sink sink){
+        Runnable send=()->{if(!closed && cached.containsKey(topic))sink.message(cached.get(topic));};
+        subscribers.computeIfAbsent(topic,k->new ArrayList<>()).add(send);queue.add(send);
+    }
+}
+class View{static int GONE=8,VISIBLE=0;}
+class TextView extends View{
+    void setText(String text){}
+    void setGravity(int g){}
+    void setTypeface(int t,int b){}
+}
+class Button extends TextView{
+    void setEnabled(boolean b){}
+    void setVisibility(int v){}
+    void setOnClickListener(java.util.function.Consumer<Object> action){}
+}
+class Gravity{static int CENTER=0;}
+class Typeface{static int MONOSPACE=1,BOLD=1;}
+class Color{static int WHITE=0;}
+class Bitmap{
+    static class Config{static int ARGB_8888=0;}
+    static Object createBitmap(int[] p,int w,int h,int c){return null;}
+}
+class ImageView {
+    ImageView(Main a){}
+    void setImageBitmap(Object bmp){}
+    void setAdjustViewBounds(boolean b){}
+    void setContentDescription(String s){}
+}
+class LinearLayout{
+    LinearLayout(Main a){}
+    void setOrientation(int o){}
+    void setPadding(int l,int t,int r,int b){}
+}
+class AlertDialog{
+    void dismiss(){}
+    void setCancelable(boolean allow){}
+    void setOnCancelListener(java.util.function.Consumer<Object> cb){}
+    Button getButton(int id){return new Button();}
+}
+class TextUtils{static String join(String s,List<String> codes){return String.join(s,codes);}}
+class Intent{
+    String qr;boolean mutual;
+    String getStringExtra(String k){return qr;}
+    boolean getBooleanExtra(String k,boolean d){return mutual;}
+}
+class Activity{
+    void onActivityResult(int req,int res,Intent i){}
+    int RESULT_OK=-1,RESULT_FIRST_USER=1;
+}
+class Main extends Activity{
+    SharedPreferences p=new SharedPreferences();
+    PairFlow flow;boolean local;int widthPixels=240;
+    boolean on(){return p.getBoolean("on",false);}
+    boolean sharing(){return p.getBoolean("sharing",false);}
+    boolean extra(){return p.getBoolean("extra",false);}
+    Main getResources(){return this;}
+    Main getDisplayMetrics(){return this;}
+    void add(Object a,Object b,int n){}
+    int dp(int n){return n;}
+    TextView txt(Object... args){return new TextView();}
+    Button button(Object a,String s,boolean b,Runnable r){return new Button();}
+    void manualCode(){throw new AssertionError("QR generation failed");}
+    void render(){}
+    void restart(){}
+    void request(String id){}
+    void entry(String code){}
+    void toast(String s){}
+    void scanOffer(String qr,boolean mutual){
+        Intent data=new Intent();data.qr=qr;data.mutual=mutual;onActivityResult(21,RESULT_OK,data);
+    }
+    String mine(){return p.getString("mine","");}
+    void share(boolean detailed){
+        p.edit().putString("mine",Wire.generate()).putBoolean("sharing",true).putBoolean("extra",detailed).putBoolean("on",true).apply();
+    }
+    /* MAIN */
+}
+
+public class PairScenario {
+    static void check(boolean v){if(!v)throw new AssertionError();}
+    public static void main(String[] args){
+        Main a=new Main();a.share(true);
+        for(String mode:Arrays.asList("receive","deny","cancel","accept","existing","noReceipt")){
+            Main b=new Main();boolean existing=mode.equals("existing");
+            if(existing)b.share(true);
+            String previous=b.mine();
+            PairFlow shown=a.flow=new PairFlow(a);
+            shown.display(a.mine());
+            int count=Devices.peers(a.p).size();
+            b.scanOffer(shown.offer,false);
+            check(!b.sharing() || existing);
+            check(Devices.peers(b.p).equals(Collections.singletonList(a.mine())) && b.flow==null);
+            if(mode.equals("receive")){
+                Relay.drain();check(!shown.pending);shown.close();continue;
+            }
+            b.scanOffer(shown.offer,true);Relay.drain();
+            check(shown.pending && !shown.approved && b.flow.peer.pin.equals(shown.peer.pin));
+            check(!Relay.cached.containsKey(shown.peer.delivery) && b.mine().equals(previous));
+            if(mode.equals("cancel"))b.flow.close();
+            if(mode.equals("noReceipt"))Relay.drop=shown.peer.receipt;
+            shown.answer(!mode.equals("deny"));Relay.drain();
+            check(Devices.peers(b.p).size()==1);
+            if(mode.equals("deny")||mode.equals("cancel")){
+                check(!Relay.cached.containsKey(shown.peer.delivery));
+                check(!b.sharing() && b.mine().isEmpty() && Devices.peers(a.p).size()==count);
+            }else if(mode.equals("noReceipt")){
+                check(!b.sharing() && b.mine().isEmpty());b.flow.close();
+            }else{
+                check(b.sharing() && b.extra()==existing && b.on());
+                check(!existing || previous.equals(b.mine()));
+                check(Devices.peers(a.p).contains(b.mine()) && b.flow==null && a.flow==null);
+            }
+            check(a.extra() && a.sharing());shown.close();
+        }
+        Main self=new Main();self.share(false);
+        check(!self.addDevice(self.mine(),"",true));
+        check(Devices.peers(self.p).isEmpty());
+        System.out.println("PASS one-way, rescan, denial, cancellation, mutual confirmation, existing scope, lost receipt, self-pairing");
+    }
+}
