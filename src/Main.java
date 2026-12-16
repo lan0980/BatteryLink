@@ -21,7 +21,7 @@ public class Main extends Activity {
     ScrollView scroll;
     boolean local,resumed;
     final List<Card> cards=new ArrayList<>();
-    TextView status,result,budget;
+    TextView status,result,budget,version;
     Runnable afterPermission;
     PairFlow flow;
     final Handler handler=new Handler(Looper.getMainLooper());
@@ -59,6 +59,7 @@ public class Main extends Activity {
     public void onCreate(Bundle saved){
         super.onCreate(saved);
         p=Monitor.prefs(this);Monitor.channels(this);
+        Updates.initialize(this,false);
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         scroll=new ScrollView(this);scroll.setBackground(new Frost());scroll.setFillViewport(true);
@@ -70,6 +71,11 @@ public class Main extends Activity {
         scroll.addView(page);setContentView(scroll);
         local=Devices.peers(p).isEmpty() && p.contains("mine");
         render();
+        if(saved==null && Updates.OPEN.equals(getIntent().getAction()))UpdateDialog.show(this);
+    }
+    protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        if(Updates.OPEN.equals(intent.getAction()))UpdateDialog.show(this);
     }
     boolean allowed(){
         NotificationManager m=getSystemService(NotificationManager.class);
@@ -165,8 +171,9 @@ public class Main extends Activity {
         LinearLayout head=box(page,0,0,0,true);
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.icon);head.addView(logo,dp(32),dp(32));
         weight(txt(head,"电量信使",22,INK,true,0),1,10);
-        TextView tag=txt(head,"2.2",13,TEAL,true,0);
-        tag.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));tag.setPadding(dp(10),dp(5),dp(10),dp(5));tag.setBackground(bg(PALE,16));
+        version=button(head,"",false,()->UpdateDialog.show(this));
+        version.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        version.setTextSize(14);
         LinearLayout tabs=box(page,0,18,0,true);
         weight(button(tabs,"设备看板  ·  "+Devices.peers(p).size(),!local,()->{local=false;render();}),1,0);
         weight(button(tabs,"本机与共享",local,()->{local=true;render();}),1,8);
@@ -261,6 +268,7 @@ public class Main extends Activity {
         if(on())button(page,"暂停全部监测",false,()->{p.edit().putBoolean("on",false).apply();restart();});
     }
     void update(){
+        version.setText(Updates.ready(this)?"安装 "+Updates.pending(this):"更新 · "+Updates.current(this));
         long today=System.currentTimeMillis()/86400000;
         int left=Math.max(0,Devices.plan(p).interactive()-(p.getLong("day",-1)==today?p.getInt("used",0):0));
         if(budget!=null){
