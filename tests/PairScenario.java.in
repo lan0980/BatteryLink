@@ -82,7 +82,7 @@ class Activity{
 }
 class Main extends Activity{
     SharedPreferences p=new SharedPreferences();
-    PairFlow flow;boolean local;int widthPixels=240;
+    PairFlow flow;int tab;int widthPixels=240;
     boolean on(){return p.getBoolean("on",false);}
     boolean sharing(){return p.getBoolean("sharing",false);}
     boolean extra(){return p.getBoolean("extra",false);}

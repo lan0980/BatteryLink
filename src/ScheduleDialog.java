@@ -11,7 +11,7 @@ final class ScheduleDialog {
     int day,night;
     EditText dayStep,nightStep;
     Button dayTime,nightTime;
-    TextView preview;
+    TextView preview,dayLabel,nightLabel;
     CheckBox instant;
     AlertDialog dialog;
     static final int INK=0xff14344b,MUTED=0xff395367;
@@ -24,7 +24,11 @@ final class ScheduleDialog {
         },start/60,start%60,true).show();
     }
     EditText interval(LinearLayout root,boolean daylight,int value){
-        LinearLayout row=a.box(root,0,8,0,true);
+        LinearLayout tile=a.box(root,0,10,12,false);
+        tile.setBackground(Frost.panel(a.dp(17),a.dp(1),0xfff6fbff,daylight?0xffdef6ec:0xffe4edfb));
+        TextView label=a.txt(tile,"",15,INK,true,0);
+        if(daylight)dayLabel=label;else nightLabel=label;
+        LinearLayout row=a.box(tile,0,5,0,true);
         Button b=a.button(row,"",false,()->time(daylight));
         if(daylight)dayTime=b;else nightTime=b;
         a.weight(b,1.2f,0);
@@ -47,7 +51,11 @@ final class ScheduleDialog {
     Plan plan(){return new Plan(day,night,value(dayStep),value(nightStep));}
     void update(){
         Plan s=plan();
-        dayTime.setText("白天 "+Plan.clock(day));nightTime.setText("夜间 "+Plan.clock(night));
+        dayLabel.setText("白天  ·  至 "+Plan.clock(night));
+        nightLabel.setText("夜间  ·  至 "+Plan.clock(day));
+        dayTime.setText(Plan.clock(day));nightTime.setText(Plan.clock(night));
+        dayTime.setContentDescription("白天开始时间 "+Plan.clock(day));
+        nightTime.setContentDescription("夜间开始时间 "+Plan.clock(night));
         preview.setTextColor(s.valid()?0xff00675b:0xff9c3e16);
         preview.setText(day==night?"两个开始时间须不同":
             s.fast<1||s.fast>60||s.slow<1||s.slow>60?"请输入 1 到 60 分钟":
@@ -60,7 +68,7 @@ final class ScheduleDialog {
         ScrollView scroll=new ScrollView(a);
         LinearLayout content=new LinearLayout(a);content.setOrientation(1);scroll.addView(content);
         content.setPadding(a.dp(20),a.dp(12),a.dp(20),a.dp(12));
-        a.txt(content,"点左侧设置开始时间，右侧填写发送间隔。按本机时间运行。",14,MUTED,false,0);
+        a.txt(content,"点左侧调整开始时间，右侧填写间隔。按本机时间运行。",14,MUTED,false,0);
         dayStep=interval(content,true,s.fast);nightStep=interval(content,false,s.slow);
         preview=a.txt(content,"",16,INK,true,16);
         a.txt(content,"低电量与插拔电源优先上报。计划最多 200 条，给临时刷新和提醒留出额度。",14,MUTED,false,8);

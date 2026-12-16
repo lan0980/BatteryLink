@@ -174,7 +174,7 @@ final class PairFlow {
                     a.p.edit().putString("mine",code).putBoolean("sharing",true).putBoolean("extra",false)
                         .putBoolean("on",true).apply();
                 }
-                a.restart();finish("互看已开启，可在「本机与共享」中停止共享");
+                a.restart();finish("互看已开启，可在「设置」中停止共享");
             });
         });
         work(()->{

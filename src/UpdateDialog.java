@@ -25,10 +25,13 @@ final class UpdateDialog {
         String[] labels={"每天一次","每 30 分钟","关闭自动更新"};
         int[] minutes={Updates.DAILY,30,0};
         RadioGroup options=new RadioGroup(a);
+        options.setBackground(Frost.panel(a.dp(16),a.dp(1),0xffeffaf6,0xffe5f2fa));
+        options.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
         for(int i=0;i<labels.length;i++){
             RadioButton b=new RadioButton(a);
             b.setId(View.generateViewId());b.setText(labels[i]);b.setTextSize(16);b.setTextColor(0xff123349);
-            b.setMinHeight(a.dp(46));options.addView(b);
+            b.setButtonTintList(android.content.res.ColorStateList.valueOf(0xff006559));
+            b.setMinHeight(a.dp(48));options.addView(b);
             if(minutes[i]==Updates.interval(a))options.check(b.getId());
         }
         options.setOnCheckedChangeListener((g,id)->{
@@ -41,7 +44,7 @@ final class UpdateDialog {
             }
         });
         a.add(panel,options,4);
-        a.txt(panel,"从 GitHub 获取正式版。检查时会用 Wi-Fi 或移动数据下载新版，验证后由你确认安装。休眠或离线时可能延后。",14,0xff304e62,false,6);
+        a.txt(panel,"通过 Wi-Fi 或移动数据从 GitHub 下载。校验通过后，由你确认安装。休眠或离线时检查可能延后。",14,0xff304e62,false,10);
         Button notifications=a.button(panel,"开启更新通知",false,()->{
             try{a.startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE,a.getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,"updates"));}

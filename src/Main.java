@@ -19,7 +19,13 @@ public class Main extends Activity {
     SharedPreferences p;
     LinearLayout page;
     ScrollView scroll;
-    boolean local,resumed;
+    boolean resumed;
+    int tab;
+    LinearLayout nav;
+    final int[] offsets=new int[3];
+    final Bundle details=new Bundle();
+    TextView notificationState,updateState;
+    static final int WARN=0xff984017;
     final List<Card> cards=new ArrayList<>();
     TextView status,result,budget,version;
     Runnable afterPermission;
@@ -51,7 +57,7 @@ public class Main extends Activity {
     Button button(LinearLayout parent,String s,boolean primary,Runnable run) {
         Button b=new Button(this); b.setText(s);b.setTextSize(16);b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setTextColor(primary?WHITE:TEAL);b.setAllCaps(false); b.setElevation(0);b.setStateListAnimator(null);
-        b.setPadding(dp(10),dp(12),dp(10),dp(12));b.setMinHeight(dp(52));
+        b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(10),dp(12),dp(10),dp(12));b.setMinHeight(dp(52));
         b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x30008277),
             bg(primary?TEAL:PALE,16),null));
         b.setOnClickListener(v->run.run());add(parent,b,12);return b;
@@ -62,16 +68,32 @@ public class Main extends Activity {
         Updates.initialize(this,false);
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        scroll=new ScrollView(this);scroll.setBackground(new Frost());scroll.setFillViewport(true);
-        if(Build.VERSION.SDK_INT>=35) scroll.setOnApplyWindowInsetsListener((v,w)->{
+        LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackground(new Frost());
+        scroll=new ScrollView(this);scroll.setFillViewport(true);
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        nav=box(root,0,0,0,true);
+        nav.setBackground(Frost.panel(0,dp(1),0xf9fbffff,0xf1eaf5f6));
+        nav.setPadding(dp(14),dp(6),dp(14),dp(6));
+        if(Build.VERSION.SDK_INT>=35) root.setOnApplyWindowInsetsListener((v,w)->{
             Insets k=w.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
             v.setPadding(k.left,k.top,k.right,k.bottom);return w;
         });
-        page=new LinearLayout(this);page.setOrientation(1);page.setPadding(dp(16),dp(18),dp(16),dp(32));
-        scroll.addView(page);setContentView(scroll);
-        local=Devices.peers(p).isEmpty() && p.contains("mine");
+        page=new LinearLayout(this);page.setOrientation(1);
+        int side=dp(Math.max(16,(getResources().getConfiguration().screenWidthDp-580)/2));
+        page.setPadding(side,dp(16),side,dp(28));
+        scroll.addView(page);setContentView(root);
+        tab=Devices.peers(p).isEmpty() && p.contains("mine")?1:0;
+        if(saved!=null){
+            tab=saved.getInt("tab",tab);
+            offsets[tab]=saved.getInt("top");
+            Bundle b=saved.getBundle("details");if(b!=null)details.putAll(b);
+        }
         render();
         if(saved==null && Updates.OPEN.equals(getIntent().getAction()))UpdateDialog.show(this);
+    }
+    protected void onSaveInstanceState(Bundle out){
+        super.onSaveInstanceState(out);
+        out.putInt("tab",tab);out.putInt("top",scroll.getScrollY());out.putBundle("details",details);
     }
     protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
@@ -137,7 +159,7 @@ public class Main extends Activity {
     boolean addDevice(String code,String name,boolean showDevices){
         List<String> codes=Devices.peers(p);
         if(code.equals(p.getString("mine","")))return false;
-        if(showDevices)local=false;
+        if(showDevices)tab=0;
         if(codes.contains(code)){render();return false;}
         boolean enable=on()||!Devices.configured(p);
         codes.add(code);
@@ -147,12 +169,13 @@ public class Main extends Activity {
         restart();return true;
     }
     void request(String id){
-        if(local || !resumed || !on() || cards.isEmpty() || !allowed())return;
+        if(tab!=0 || !resumed || !on() || cards.isEmpty() || !allowed())return;
         Intent i=new Intent(this,Monitor.class).setAction(Monitor.REFRESH);
         if(id!=null)i.putExtra("target",id);
         startForegroundService(i);
     }
     void restart(){
+        offsets[tab]=scroll.getScrollY();
         stopService(new Intent(this,Monitor.class));
         boolean enabled=on() && Devices.configured(p);
         if(enabled)startForegroundService(new Intent(this,Monitor.class));
@@ -166,73 +189,77 @@ public class Main extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,w);
         lp.leftMargin=dp(left);v.setLayoutParams(lp);
     }
+    void select(int next){
+        if(tab==next){scroll.smoothScrollTo(0,0);return;}
+        offsets[tab]=scroll.getScrollY();
+        tab=next;
+        render();
+    }
+    void navigation(){
+        nav.removeAllViews();
+        String[] titles={"设备","本机","设置"};
+        for(int i=0;i<3;i++){
+            final int index=i;
+            boolean active=tab==i;
+            TextView item=txt(nav,titles[i],14,active?TEAL:MUTED,active,0);
+            weight(item,1,i==0?0:6);
+            item.setGravity(Gravity.CENTER);item.setSelected(active);
+            item.setCompoundDrawables(null,new Symbol(i,active?TEAL:MUTED,dp(23)),null,null);
+            item.setCompoundDrawablePadding(dp(3));
+            item.setPadding(0,dp(7),0,dp(7));
+            item.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x26006b62),
+                bg(active?0xffd2f2e8:Color.TRANSPARENT,17),null));
+            item.setOnClickListener(v->select(index));
+        }
+    }
     void render(){
-        budget=null;page.removeAllViews();scroll.scrollTo(0,0);cards.clear();
+        version=result=budget=notificationState=updateState=null;
+        page.removeAllViews();cards.clear();
+        navigation();
+        List<String> peers=Devices.peers(p);
         LinearLayout head=box(page,0,0,0,true);
-        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.icon);head.addView(logo,dp(32),dp(32));
-        weight(txt(head,"电量信使",22,INK,true,0),1,10);
+        weight(txt(head,new String[]{"设备看板","本机状态","设置"}[tab],26,INK,true,0),1,0);
         version=button(head,"",false,()->UpdateDialog.show(this));
-        version.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         version.setTextSize(14);
-        LinearLayout tabs=box(page,0,18,0,true);
-        weight(button(tabs,"设备看板  ·  "+Devices.peers(p).size(),!local,()->{local=false;render();}),1,0);
-        weight(button(tabs,"本机与共享",local,()->{local=true;render();}),1,8);
-        status=txt(page,"",14,MUTED,false,13);
-        result=txt(page,"",14,MUTED,false,8);
+        version.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        status=txt(page,"",14,MUTED,false,5);
         if(Devices.configured(p) && !on())button(page,"恢复监测",true,()->permission(()->{
             p.edit().putBoolean("on",true).apply();restart();
         }));
-        if(local){
+        if(tab==2){
+            preferences();
+        }else if(tab==1){
+            Button share=button(page,sharing()?"显示配对二维码":"开启本机电量共享",true,this::share);
+            share.setCompoundDrawables(new Symbol(Symbol.SHARE,WHITE,dp(21)),null,null,null);
             cards.add(new Card(null));
-            Plan plan=Devices.plan(p);
-            LinearLayout planCard=box(page,WHITE,14,16,false);
-            txt(planCard,"省电发送  ·  每天约 "+plan.count()+" 条",18,INK,true,0);
-            txt(planCard,plan.summary(),16,MUTED,false,10);
-            budget=txt(planCard,"",14,TEAL,true,10);
-            button(planCard,"设置发送时间与间隔",false,()->new ScheduleDialog(this).show());
-            txt(page,"共享设置",19,INK,true,24);
-            txt(page,"共享时，系统型号「"+Devices.model()+"」随电量一起加密发送。备注仅保存在接收手机。",14,MUTED,false,8);
-            if(!sharing()){
-                txt(page,"开启后，其他手机可以使用本机配对码接收电量和低电量提醒。",14,MUTED,false,8);
-                button(page,"开启本机电量共享",true,()->permission(()->{
-                    p.edit().putString("mine",p.getString("mine",Wire.generate())).putBoolean("sharing",true)
-                        .putBoolean("extra",false).putBoolean("on",true).apply();
-                    restart();codeDialog();
-                }));
-            }else{
-                button(page,"显示配对二维码",true,this::codeDialog);
-                button(page,extra()?"关闭详细状态共享":"开启详细状态共享",false,()->{
-                    if(extra()){p.edit().putBoolean("extra",false).apply();restart();return;}
-                    confirm("向所有持码者共享？","开启后，持有此配对码的设备都能查看开机时长、可用内存、存储和温度，并请求刷新。请先将接收端升级到 2.0 或以上。","开启共享",()->permission(()->{
-                        p.edit().putBoolean("extra",true).putBoolean("on",true).apply();restart();
-                    }));
-                });
-                if(on())button(page,"发送测试提醒",false,()->{
-                    startForegroundService(new Intent(this,Monitor.class).setAction(Monitor.TEST));toast("正在发送测试");
-                });
-                button(page,"更换配对码",false,()->confirm("重新配对？","所有旧码都将失效。其他手机需要移除旧设备并添加新码。","更换",()->{
-                    p.edit().putString("mine",Wire.generate()).apply();restart();codeDialog();
-                }));
-                button(page,"停止本机共享",false,()->confirm("停止共享？","本机将停止上报并清除配对码，仍可接收其他设备的提醒。","停止",()->{
-                    p.edit().remove("mine").putBoolean("sharing",false).putBoolean("extra",false).apply();restart();
-                }));
-            }
+            setting(box(page,WHITE,14,8,false),Symbol.SETTINGS,"管理共享与发送计划",
+                sharing()?"调整共享范围和上报时间":"仅在本机预览，未向其他手机共享",()->select(2));
+        }else if(peers.isEmpty()){
+            LinearLayout intro=box(page,FOREST,20,20,false);
+            TextView heading=txt(intro,"添加第一台手机",21,WHITE,true,0);
+            heading.setCompoundDrawables(null,new Symbol(Symbol.SCAN,LIME,dp(38)),null,null);
+            heading.setCompoundDrawablePadding(dp(14));
+            txt(intro,"在另一部手机打开「本机」，开启电量共享。用这部手机扫对方的配对二维码。",15,0xffd9f6f0,false,12);
+            addControls(box(page,WHITE,14,16,false));
+            button(page,sharing()?"查看本机共享":"我要共享本机电量",false,()->select(1));
         }else{
-            List<String> codes=Devices.peers(p);
-            if(codes.isEmpty()){
-                LinearLayout intro=box(page,FOREST,14,20,false);
-                txt(intro,"添加第一台手机",21,LIME,true,0);
-                txt(intro,"在对方手机的「本机与共享」开启电量共享，打开配对二维码，再用这部手机扫码。",15,WHITE,false,12);
-            }
-            if(!codes.isEmpty()){
-                LinearLayout tools=box(page,0,10,0,true);
-                weight(button(tools,"添加设备",true,this::addDialog),1,0);
-                weight(button(tools,"刷新全部",false,this::refreshAll),1,8);
-                for(String s:codes)cards.add(new Card(s));
-            }else addControls(page);
+            LinearLayout tools=box(page,0,14,0,true);
+            weight(button(tools,"添加设备",true,this::addDialog),1,0);
+            weight(button(tools,"刷新全部",false,this::refreshAll),1,10);
+            for(String s:peers)cards.add(new Card(s));
         }
-        help();
         update();
+        int top=offsets[tab];
+        scroll.scrollTo(0,0);
+        scroll.post(()->scroll.scrollTo(0,top));
+    }
+    void share(){
+        if(sharing()){codeDialog();return;}
+        permission(()->{
+            p.edit().putString("mine",p.getString("mine",Wire.generate())).putBoolean("sharing",true)
+                .putBoolean("extra",false).putBoolean("on",true).apply();
+            restart();codeDialog();
+        });
     }
     void refreshAll(){
         if(!on()){toast("请先恢复监测");return;}
@@ -258,31 +285,101 @@ public class Main extends Activity {
             button(parent,"扫码添加",true,()->{if(dialogs.length>0)dialogs[0].dismiss();scan(mutual);});
             button(parent,"手动输入配对码",false,()->{if(dialogs.length>0)dialogs[0].dismiss();entry(null);});
     }
-    void help(){
-        LinearLayout help=box(page,WHITE,20,16,false);
-        txt(help,"提醒与后台运行",16,INK,true,0);
-        txt(help,"未接电源时，20% 和 10% 各提醒一次。请允许通知、自启动和后台运行。电池温度与系统热状态分别显示。",14,MUTED,false,8);
-        txt(help,"看板自动接收定时上报。手动刷新消耗互动额度，设备须开启详细共享并允许远程刷新。ntfy.sh 可见连接地址和时间，内容已加密。",13,MUTED,false,10);
-        button(page,"本机通知自检",false,()->permission(this::selfTest));
-        button(page,"通知与后台设置",false,this::settings);
-        if(on())button(page,"暂停全部监测",false,()->{p.edit().putBoolean("on",false).apply();restart();});
+    LinearLayout section(String title){
+        txt(page,title,16,INK,true,22);
+        return box(page,WHITE,8,8,false);
+    }
+    TextView setting(LinearLayout panel,int icon,String title,String hint,Runnable action){
+        if(panel.getChildCount()>0){
+            View line=new View(this);line.setBackgroundColor(0x1f345e67);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,Math.max(1,dp(.7f)));
+            lp.leftMargin=dp(48);lp.rightMargin=dp(8);panel.addView(line,lp);
+        }
+        LinearLayout row=box(panel,0,0,0,true);
+        row.setPadding(dp(9),dp(13),dp(7),dp(13));
+        row.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x25007168),bg(0,14),null));
+        row.setOnClickListener(v->action.run());
+        ImageView mark=new ImageView(this);mark.setImageDrawable(new Symbol(icon,TEAL,dp(22)));
+        mark.setScaleType(ImageView.ScaleType.FIT_CENTER);row.addView(mark,dp(22),dp(22));
+        LinearLayout copy=box(row,0,0,0,false);weight(copy,1,13);
+        txt(copy,title,16,INK,true,0);
+        TextView sub=txt(copy,hint,14,MUTED,false,4);
+        ImageView arrow=new ImageView(this);arrow.setImageDrawable(new Symbol(Symbol.NEXT,MUTED,dp(18)));
+        row.addView(arrow,dp(18),dp(18));
+        return sub;
+    }
+    void preferences(){
+        LinearLayout group=section("共享与隐私");
+        setting(group,Symbol.SHARE,sharing()?"显示配对二维码":"开启本机共享",
+            sharing()?"仅向可信设备展示":"当前仅接收，开启后共享型号和电量",this::share);
+        if(sharing()){
+            setting(group,Symbol.EYE,"详细状态共享",extra()?"已开启 · 内存、存储、开机时长与温度":"已关闭 · 只共享型号、电量与充电状态",()->{
+                if(extra()){p.edit().putBoolean("extra",false).apply();restart();return;}
+                confirm("向所有持码者共享？","开启后，持有此配对码的设备都能查看本机内存、存储、开机时长和温度。"
+                    +(p.getBoolean("instant",true)?"对方也可以请求刷新。":""),"开启共享",()->permission(()->{
+                    p.edit().putBoolean("extra",true).apply();restart();
+                }));
+            });
+            if(on())setting(group,Symbol.PULSE,"发送测试提醒","验证其他手机能否收到",()->permission(()->{
+                startForegroundService(new Intent(this,Monitor.class).setAction(Monitor.TEST));toast("正在发送测试");
+            }));
+            setting(group,Symbol.KEY,"更换配对码","使旧码失效，需重新配对",()->confirm("更换配对码？","所有旧码都将失效。其他手机需要移除旧设备并添加新码。","更换",()->{
+                p.edit().putString("mine",Wire.generate()).apply();restart();if(on())codeDialog();
+            }));
+            setting(group,Symbol.POWER,"停止本机共享","清除本机配对码，保留接收列表",()->confirm("停止共享？","本机将停止上报并清除配对码，接收列表不受影响。","停止",()->{
+                p.edit().remove("mine").putBoolean("sharing",false).putBoolean("extra",false).apply();restart();
+            })).setTextColor(WARN);
+        }
+        Plan plan=Devices.plan(p);
+        group=section("发送计划");
+        setting(group,Symbol.CLOCK,"发送时间与间隔",plan.summary(),()->new ScheduleDialog(this).show());
+        budget=txt(group,"",14,TEAL,true,0);budget.setPadding(dp(10),dp(6),dp(10),dp(9));
+        group=section("通知与监测");
+        notificationState=setting(group,Symbol.BELL,"通知与后台设置","",this::settings);
+        setting(group,Symbol.PULSE,"本机通知自检","仅在本机模拟一次低电量提醒",()->permission(this::selfTest));
+        result=txt(group,"",14,MUTED,false,4);result.setPadding(dp(10),0,dp(10),dp(10));
+        if(on())setting(group,Symbol.POWER,"暂停全部监测","暂停发送与接收，保留配对信息",()->confirm("暂停监测？","暂停期间收不到低电量提醒。之后可在任一页面恢复。","暂停",()->{
+            p.edit().putBoolean("on",false).apply();restart();
+        }));
+        group=section("应用");
+        updateState=setting(group,Symbol.DOWNLOAD,"版本更新","",()->UpdateDialog.show(this));
+        setting(group,Symbol.EYE,"隐私与使用说明","配对权限、后台运行与刷新额度",()->new AlertDialog.Builder(this)
+            .setTitle("使用说明").setMessage("配对码长期有效，持码者能读取并发布对应主题的消息。移除设备不会撤销对方权限。如需撤销，请在共享手机更换配对码。\n\n电量与详细状态在手机上加密。ntfy.sh 可见连接地址、主题和时间。备注仅存本机。\n\n手动刷新消耗互动额度，对方需开启详细共享和远程刷新。中转连接正常不代表对方在线。\n\n请允许通知、自启动、后台联网与运行。系统休眠可能延后上报。")
+            .setPositiveButton("知道了",null).show());
     }
     void update(){
-        version.setText(Updates.ready(this)?"安装 "+Updates.pending(this):"更新 · "+Updates.current(this));
+        boolean ready=Updates.ready(this);
+        version.setText(ready?"安装 "+Updates.pending(this):"更新 · "+Updates.current(this));
+        if(!Boolean.valueOf(ready).equals(version.getTag())){
+            version.setTag(ready);version.setTextColor(ready?WHITE:TEAL);
+            version.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33007766),
+                bg(ready?TEAL:0xe5f6fffd,16),null));
+        }
         long today=System.currentTimeMillis()/86400000;
-        int left=Math.max(0,Devices.plan(p).interactive()-(p.getLong("day",-1)==today?p.getInt("used",0):0));
-        if(budget!=null){
+        Plan plan=Devices.plan(p);
+        int left=Math.max(0,plan.interactive()-(p.getLong("day",-1)==today?p.getInt("used",0):0));
+        if(tab==2){
             long next=p.getLong("nextSlot",0);
             int total=p.getLong("day",-1)==today?p.getInt("totalAttempts",0):0;
-            budget.setText((sharing()&&on()&&next>System.currentTimeMillis()?"下次计划 "+android.text.format.DateFormat.format("HH:mm",next)+"  ·  ":"")
-                +"今日发送尝试 "+total+" 条");
+            budget.setText("每天计划 "+plan.count()+" 条  ·  今日尝试 "+total+" 条"+
+                (sharing()&&on()&&next>System.currentTimeMillis()?"\n下次计划 "+android.text.format.DateFormat.format("HH:mm",next):""));
+            notificationState.setText(allowed()?"通知已开启 · 20% 和 10% 各提醒一次":"通知未开启，点此检查系统权限");
+            notificationState.setTextColor(allowed()?MUTED:WARN);
+            int minutes=Updates.interval(this);
+            updateState.setText(ready?"新版 "+Updates.pending(this)+" 已就绪":"当前 "+Updates.current(this)+"  ·  "+
+                (minutes==0?"仅手动检查":minutes==30?"每 30 分钟检查":"每天检查一次"));
+            String check=p.getString("check","");
+            result.setVisibility(check.isEmpty()?View.GONE:View.VISIBLE);
+            result.setText(check);result.setTextColor(p.getBoolean("visible",false)?TEAL:WARN);
         }
-        status.setText(!allowed()?"请先允许通知，再开启监测":Devices.configured(p)&&!on()?"监测已暂停，仅显示上次记录":
-            local?(sharing()?(extra()?"详细状态共享中":"仅共享电量"):"本机预览 · 尚未共享"):
-            cards.isEmpty()?"一个看板可同时接收多台手机":"自动接收  ·  今日互动剩余 "+left+" 次");
-        String check=p.getString("check","");
-        result.setVisibility(check.isEmpty()?View.GONE:View.VISIBLE);
-        result.setText(check);result.setTextColor(p.getBoolean("visible",false)?TEAL:0xffa04211);
+        String state=!sharing()?"本机未共享":extra()?"已开启详细共享":"仅共享型号与电量";
+        boolean paused=Devices.configured(p)&&!on();
+        status.setText(paused?"监测已暂停，当前仅显示上次记录":
+            !allowed()&&Devices.configured(p)?"通知未开启，请在设置中检查权限":
+            tab==2?state+"  ·  "+(on()?"监测中":"未开始监测"):
+            tab==1?state:cards.isEmpty()?"扫码连接，跨网络接收电量提醒":
+            cards.size()+" 台设备  ·  今日剩余 "+left+" 次互动");
+        status.setTextColor(paused||(!allowed()&&Devices.configured(p))?WARN:MUTED);
         for(Card c:cards)c.update();
     }
     void confirm(String title,String msg,String yes,Runnable action){
@@ -312,7 +409,7 @@ public class Main extends Activity {
             for(String s:codes)if(!s.equals(existing)&&Devices.alias(p,new Wire(s).topic).equals(n)){
                 name.setError("备注已使用，请换个名字");return;
             }
-            if(id!=null){p.edit().putString("name"+id,n).putBoolean("manual"+id,!n.isEmpty()).apply();d.dismiss();render();return;}
+            if(id!=null){offsets[tab]=scroll.getScrollY();p.edit().putString("name"+id,n).putBoolean("manual"+id,!n.isEmpty()).apply();d.dismiss();render();return;}
             try{
                 String s=Wire.normalize(input.getText().toString());
                 if(s.equals(p.getString("mine","")) || codes.contains(s)){input.setError("本机或已添加的配对码");return;}
@@ -334,7 +431,12 @@ public class Main extends Activity {
         Report report;
         TextView name,pct,power,stamp,ram,disk,temp,heat,up,foot;
         Gauge gauge;
-        LinearLayout stats;
+        LinearLayout stats,body;
+        Button disclosure;
+        void expand(boolean open){
+            body.setVisibility(open?View.VISIBLE:View.GONE);
+            disclosure.setText(open?"收起详情":"展开详情");
+        }
         Frost.Meter ramBar,diskBar;
         TextView ramPercent,diskPercent;
         TextView field(String label){
@@ -351,7 +453,7 @@ public class Main extends Activity {
             weight(txt(row,memory?"运行内存可用":"内部存储可用",15,INK,true,0),1,0);
             TextView percent=txt(row,"",17,accent,true,0);
             percent.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
-            TextView amount=txt(tile,"",22,INK,true,5);
+            TextView amount=txt(tile,"",19,INK,true,5);
             amount.setFontFeatureSettings("tnum");
             Frost.Meter bar=new Frost.Meter(Main.this,accent);
             add(tile,bar,10);bar.getLayoutParams().height=dp(9);
@@ -365,31 +467,45 @@ public class Main extends Activity {
         Card(String source){
             code=source;
             if(code!=null){wire=new Wire(code);id=wire.topic;}
-            LinearLayout card=box(page,WHITE,18,12,false);
+            LinearLayout card=box(page,WHITE,14,12,false);
             LinearLayout hero=box(card,FOREST,0,16,true);
             LinearLayout left=box(hero,0,0,0,false);weight(left,1,0);
             name=txt(left,code==null?Devices.model():Devices.alias(p,id),19,LIME,true,0);
-            pct=txt(left,"—",40,WHITE,true,3);
+            name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
+            pct=txt(left,"—",38,WHITE,true,2);pct.setFontFeatureSettings("tnum");
             power=txt(left,"",14,0xffd7efea,false,0);
-            gauge=new Gauge();hero.addView(gauge,dp(83),dp(88));
+            gauge=new Gauge();hero.addView(gauge,dp(72),dp(76));
             stamp=txt(card,"",13,MUTED,false,10);
-            stats=box(card,0,0,3,false);
-            metric(true);metric(false);
-            up=field("开机时长");temp=field("电池温度");heat=field("系统热状态");
-            foot=txt(card,"",13,TEAL,false,10);
             if(code!=null){
-                LinearLayout row=box(card,0,12,0,true);
+                LinearLayout row=box(card,0,9,0,true);
+                disclosure=button(row,"",false,()->{
+                    boolean open=body.getVisibility()!=View.VISIBLE;
+                    details.putBoolean(id,open);
+                    expand(open);
+                    if(open)update();
+                });
+                weight(disclosure,1.24f,0);
                 weight(button(row,"刷新",false,()->{
                     if(!on()){toast("请先恢复监测");return;}
                     if(!allowed()){settings();return;}
                     request(id);toast("已请求更新，30 秒内会合并请求");
-                }),1,0);
-                weight(button(row,"备注",false,()->entry(code)),1,6);
-                weight(button(row,"移除",false,()->confirm("移除设备？","只清除此设备在本机的记录，其他手机不受影响。","移除",this::remove)),1,6);
+                }),1,8);
+            }
+            body=box(card,0,0,0,false);
+            stats=box(body,0,0,3,false);
+            metric(true);metric(false);
+            up=field("开机时长");temp=field("电池温度");heat=field("系统热状态");
+            foot=txt(body,"",14,TEAL,false,10);
+            if(code!=null){
+                LinearLayout row=box(body,0,12,0,true);
+                weight(button(row,"修改备注",false,()->entry(code)),1,0);
+                Button remove=button(row,"移除设备",false,()->confirm("移除设备？","只清除此设备在本机的记录，其他手机不受影响。","移除",this::remove));
+                remove.setTextColor(WARN);weight(remove,1,8);
+                expand(details.getBoolean(id,Devices.peers(p).size()==1));
             }
         }
         void remove(){
-            List<String> codes=Devices.peers(p);codes.remove(code);
+            List<String> codes=Devices.peers(p);codes.remove(code);details.remove(id);
             SharedPreferences.Editor edit=p.edit().putString("peers",TextUtils.join(",",codes));
             for(String key:new String[]{"name","manual","model","data","level","band","last","ask","asked","net"})edit.remove(key+id);
             edit.apply();
@@ -409,14 +525,16 @@ public class Main extends Activity {
             Report r=report;
             long age=r==null?0:System.currentTimeMillis()-r.time;
             pct.setText(r==null?"—":r.level+"%");gauge.set(r==null?-1:r.level,r!=null&&r.powered);
-            power.setText(r==null?"等待上报":r.powered?"已接通电源":"使用电池");
+            boolean low=r!=null&&r.band()>0;
+            pct.setTextColor(low?0xffffc58b:WHITE);
+            power.setText(r==null?"等待数据":r.powered?"已接通电源":low?"低电量 · 请充电":"使用电池");
             String ageText=age>4500000?"记录已过期":age< -30000?"请核对时间":"最近上报";
             stamp.setText(code==null?"本机实时数据 · 每 3 秒更新":r==null?"尚未收到电量":ageText+"  "+
                 android.text.format.DateFormat.format("MM-dd  HH:mm:ss",r.time));
-            stamp.setTextColor(age>4500000?0xffa04211:MUTED);
+            stamp.setTextColor(age>4500000||age< -30000?WARN:MUTED);
             Wire.Stats s=r==null?null:r.stats;
             stats.setVisibility(s==null?View.GONE:View.VISIBLE);
-            if(s!=null){
+            if(s!=null && body.getVisibility()==View.VISIBLE){
                 value(ram,ramPercent,ramBar,s.ram,s.totalRam);
                 value(disk,diskPercent,diskBar,s.space,s.totalSpace);
                 up.setText(uptime(s.uptime));
@@ -429,6 +547,11 @@ public class Main extends Activity {
                 String ask=p.getString("ask"+id,"");
                 if(ask.startsWith("正在") && System.currentTimeMillis()-p.getLong("asked"+id,0)>15000)
                     ask="等待定时上报，可检查对方网络及远程刷新设置";
+                if(body.getVisibility()!=View.VISIBLE && on()){
+                    String net=p.getString("net"+id,"");
+                    String hint=!ask.isEmpty()?ask:net.contains("重连")?net:"";
+                    if(!hint.isEmpty())stamp.append("\n"+hint);
+                }
                 foot.setText(!on()?"已暂停":p.getString("net"+id,"连接中")+(ask.isEmpty()?"":" · "+ask)+
                     (r!=null&&s==null?"\n仅收到电量，请在对方手机上开启详细状态共享":""));
             }
