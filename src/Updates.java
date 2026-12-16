@@ -84,6 +84,7 @@ final class Updates {
            !release.version.equals(found.versionName)||!Release.newer(found.versionName,own.versionName)||
            (Build.VERSION.SDK_INT>=28 ? found.getLongVersionCode()<=own.getLongVersionCode() :
              found.versionCode<=own.versionCode))throw new SecurityException();
+        if(Build.VERSION.SDK_INT>=28&&found.signingInfo==null)throw new SecurityException();
         Signature[] actual=signers(found), expected=signers(own);
         if(expected==null||expected.length!=1||!Arrays.equals(actual,expected))throw new SecurityException();
     }
@@ -91,29 +92,42 @@ final class Updates {
         SharedPreferences p=prefs(c);
         verify(c,new Release(pending(c),p.getString("hash",""),p.getInt("size",0)),file(c));
     }
+    static void save(Context c,Release r,File tmp)throws IOException{
+        if(!tmp.renameTo(file(c)))throw new IOException();
+        prefs(c).edit().putString("version",r.version).putInt("size",r.size).putString("hash",r.hash).apply();
+        notifyUser(c,"电量信使 "+r.version+" 已就绪","签名和文件校验通过，点此确认安装。");
+    }
+    static final class UpdateFailure extends IOException{
+        UpdateFailure(String message){super(message);}
+    }
     static String check(Context c,boolean automatic) throws Exception {
         progress="正在连接 GitHub…";
-        Release r=Release.latest(current(c));
+        Release r;
+        try{r=Release.latest(current(c));}
+        catch(IOException|org.json.JSONException e){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+            throw new UpdateFailure("无法从 GitHub 获取版本。请稍后重试，或从另一部手机接收安装包。");
+        }
         if(Thread.currentThread().isInterrupted() || (automatic && interval(c)==0))throw new InterruptedIOException();
         SharedPreferences p=prefs(c);
-        if(r==null){
-            clear(c);
-            return "已是最新正式版";
-        }
-        if(ready(c)&&pending(c).equals(r.version)&&r.hash.equals(p.getString("hash",""))){
-            try{verifyPending(c);return "新版已下载，等待你确认安装";}
+        if(ready(c)&&(r==null||!Release.newer(r.version,pending(c)))){
+            try{verifyPending(c);return "新版已就绪，等待你确认安装";}
             catch(Exception invalid){clear(c);}
         }
+        if(r==null)return "已是最新正式版";
+        if(c.getFilesDir().getUsableSpace()<r.size+1024L*1024)throw new UpdateFailure("存储空间不足，请清理空间后重试");
         progress="正在下载 "+r.version+" · "+((r.size+1023)/1024)+" KB";
         File tmp=new File(c.getFilesDir(),"download.tmp.apk");
         try {
-            r.download(tmp);
+            try{r.download(tmp,()->progress="正在改用 GitHub 备用下载地址…");}
+            catch(IOException e){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                throw new UpdateFailure("发现 "+r.version+"，下载未完成。可切换网络重试，或从另一部手机接收安装包。");
+            }
             progress="正在核对文件和签名…";
             verify(c,r,tmp);
             if(Thread.currentThread().isInterrupted() || (automatic && interval(c)==0))throw new InterruptedIOException();
-            if(!tmp.renameTo(file(c)))throw new IOException();
-            p.edit().putString("version",r.version).putInt("size",r.size).putString("hash",r.hash).apply();
-            notifyUser(c,"电量信使 "+r.version+" 已下载","签名和文件校验通过，点此确认安装。");
+            save(c,r,tmp);
             return "新版已下载，等待你确认安装";
         } finally {tmp.delete();}
     }
@@ -126,7 +140,8 @@ final class Updates {
                 String message=check(c,automatic);
                 prefs(c).edit().putString("message",message).putLong("checked",System.currentTimeMillis()).apply();
             }catch(Exception e){
-                String reason=e instanceof SecurityException?"版本或签名校验失败，已阻止安装":
+                String reason=e instanceof UpdateFailure?e.getMessage():
+                    e instanceof SecurityException?"版本或签名校验失败，已阻止安装":
                     "检查或下载未完成，请检查网络和可用空间后重试";
                 prefs(c).edit().putString("message",reason).apply();
             }finally{progress="";busy.set(false);done.run();}

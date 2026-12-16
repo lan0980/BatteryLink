@@ -8,8 +8,11 @@ import android.app.*;
 import android.widget.*;
 import android.view.*;
 import android.content.*;
+import android.content.pm.*;
+import android.net.Uri;
+import java.io.*;
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk={26,35},qualifiers="zh-rCN-w360dp-h740dp-mdpi")
+@Config(sdk={26,29,35},qualifiers="zh-rCN-w360dp-h740dp-mdpi")
 public class UiTest {
     String first=Wire.generate(),second=Wire.generate();
     Main start(){return Robolectric.buildActivity(Main.class).setup().get();}
@@ -132,6 +135,66 @@ public class UiTest {
         a.cards.get(0).disclosure.performClick();open(a,"移除设备");
         d=dialog("移除设备？",false);d.getButton(-2).performClick();
         assertEquals(2,Devices.peers(a.p).size());
+    }
+    @Test public void stickyBattery(){
+        Main a=start();a.select(1);
+        a.page.addView(new View(a),-1,600);
+        measure(a,360);
+        assertEquals("本机状态",a.headingText.getText().toString());
+        assertTrue(a.scroll.getTop()>=a.head.getBottom());
+        Main.Card local=a.cards.get(0);
+        a.scroll.scrollTo(0,local.card.getTop()+15);
+        assertTrue(a.scroll.getScrollY()>=local.card.getTop());
+        assertEquals("本机 · "+local.pct.getText(),a.headingText.getText().toString());
+        assertEquals(0,a.head.getTop());
+        a.scroll.scrollTo(0,0);assertEquals("本机状态",a.headingText.getText().toString());
+        a.select(2);assertEquals("设置",a.headingText.getText().toString());
+    }
+    @Test public void offlineShare()throws Exception{
+        Main a=start();UpdateDialog.show(a);AlertDialog d=dialog("版本更新",false);
+        View panel=d.getWindow().getDecorView();
+        assertNotNull(find(panel,"选择收到的安装包"));
+        find(panel,"分享本机 "+Updates.current(a)+" 安装包").performClick();
+        Intent chooser=Shadows.shadowOf(a).getNextStartedActivity();
+        assertEquals(Intent.ACTION_CHOOSER,chooser.getAction());
+        Intent send=chooser.getParcelableExtra(Intent.EXTRA_INTENT);
+        assertEquals(Intent.ACTION_SEND,send.getAction());assertEquals(UpdateProvider.TYPE,send.getType());
+        Uri uri=send.getParcelableExtra(Intent.EXTRA_STREAM);
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,send.getFlags());
+        assertEquals(uri,send.getClipData().getItemAt(0).getUri());
+        assertEquals(a.getApplicationInfo().sourceDir,UpdateProvider.source(a,uri).getPath());
+        assertNull(UpdateProvider.source(a,uri.buildUpon().appendPath("private").build()));
+        assertNull(UpdateProvider.source(a,UpdateProvider.uri(a)));
+        find(panel,"选择收到的安装包").performClick();
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT,Shadows.shadowOf(a).getNextStartedActivity().getAction());
+        d.dismiss();
+    }
+    void sign(PackageInfo p,int key){
+        p.signatures=new Signature[]{new Signature(new byte[]{(byte)key})};
+        if(android.os.Build.VERSION.SDK_INT>=28){
+            p.signingInfo=new SigningInfo();
+            Shadows.shadowOf(p.signingInfo).setSignatures(p.signatures);
+        }
+    }
+    @Test public void offlineImport()throws Exception{
+        Main a=start();Uri uri=Uri.parse("content://example.test/received.apk");
+        org.robolectric.shadows.ShadowPackageManager pm=Shadows.shadowOf(a.getPackageManager());
+        PackageInfo own=pm.getInternalMutablePackageInfo(a.getPackageName());
+        sign(own,1);
+        File tmp=new File(a.getFilesDir(),"import.tmp.apk");
+        Shadows.shadowOf(a.getContentResolver()).registerInputStreamSupplier(uri,()->new ByteArrayInputStream(new byte[]{1,2,3}));
+        PackageInfo pkg=new PackageInfo();pkg.packageName=a.getPackageName();
+        pkg.versionName="99.1";pkg.versionCode=999;
+        sign(pkg,2);pm.setPackageArchiveInfo(tmp.getPath(),pkg);
+        try{Offline.receive(a,uri);fail("wrong signer");}catch(SecurityException expected){}
+        assertFalse(tmp.exists());assertFalse(Updates.ready(a));
+        sign(pkg,1);pkg.versionName=Updates.current(a);pm.setPackageArchiveInfo(tmp.getPath(),pkg);
+        assertTrue(Offline.receive(a,uri).contains("比本机版本新"));assertFalse(Updates.ready(a));
+        pkg.versionName="99.1";pm.setPackageArchiveInfo(tmp.getPath(),pkg);
+        assertTrue(Offline.receive(a,uri).contains("99.1"));assertTrue(Updates.ready(a));
+        assertEquals("99.1",Updates.pending(a));assertFalse(tmp.exists());
+        try(FileOutputStream stream=new FileOutputStream(Updates.file(a))){stream.write(1);}
+        try{Updates.verifyPending(a);fail("changed file");}catch(SecurityException expected){}
     }
     @Test public void deviceDetails() throws Exception {
         Main a=start();seed(a);measure(a,360);

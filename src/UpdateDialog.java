@@ -21,6 +21,13 @@ final class UpdateDialog {
         Button check=a.button(panel,"立即检查",!Updates.ready(a),()->{
             if(Updates.start(a,false,()->{})==null)a.toast("正在检查，请稍候");
         });
+        LinearLayout offline=a.box(panel,0,16,12,false);
+        offline.setBackground(Glass.tint(a,true));
+        a.txt(offline,"离线更新",17,Glass.INK,true,0);
+        a.txt(offline,"连不上 GitHub 时，请用已升级的手机分享 APK。这里只分享应用，不包含配对码和设备数据。",14,Glass.MUTED,false,6);
+        Button receive=a.button(offline,"选择收到的安装包",false,()->Offline.choose(a,Offline.IMPORT));
+        a.button(offline,"分享本机 "+Updates.current(a)+" 安装包",false,()->Offline.share(a));
+        Button export=a.button(offline,"保存本机安装包到文件",false,()->Offline.choose(a,Offline.EXPORT));
         a.txt(panel,"自动检查与下载",16,Glass.INK,true,20);
         String[] labels={"每天一次","每 30 分钟","关闭自动更新"};
         int[] minutes={Updates.DAILY,30,0};
@@ -66,7 +73,7 @@ final class UpdateDialog {
                     check.setTag(ready);Glass.action(check,!ready,false);
                 }
                 install.setText("安装 "+Updates.pending(a));install.setEnabled(!working);
-                check.setEnabled(!working);
+                check.setEnabled(!working);receive.setEnabled(!working);export.setEnabled(!working);
                 check.setText(working?"请稍候…":"立即检查");
                 NotificationManager nm=a.getSystemService(NotificationManager.class);
                 notifications.setVisibility(nm.areNotificationsEnabled() &&
@@ -95,9 +102,10 @@ final class UpdateDialog {
                 a.runOnUiThread(()->{
                     if(a.isFinishing()||a.isDestroyed()||!a.resumed)return;
                     try{
-                        a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,UpdateProvider.TYPE)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-                    }catch(RuntimeException e){a.toast("无法打开系统安装器，请从 GitHub 下载");}
+                        Intent install=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,UpdateProvider.TYPE)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        install.setClipData(ClipData.newRawUri("BatteryLink.apk",uri));a.startActivity(install);
+                    }catch(RuntimeException e){a.toast("无法打开系统安装器，请用文件管理器打开收到的 APK");}
                 });
             }catch(Exception e){
                 Updates.clear(a);

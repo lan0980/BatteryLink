@@ -21,7 +21,8 @@ public class Main extends Activity {
     ScrollView scroll;
     boolean resumed;
     int tab;
-    LinearLayout nav;
+    LinearLayout nav,head;
+    TextView headingText;
     final int[] offsets=new int[3];
     final Bundle details=new Bundle();
     TextView notificationState,updateState;
@@ -63,14 +64,18 @@ public class Main extends Activity {
         p=Monitor.prefs(this);Monitor.channels(this);
         Updates.initialize(this,false);
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);Glass.screen(this,root);
+        int side=dp(Math.max(16,(getResources().getConfiguration().screenWidthDp-580)/2));
+        head=box(root,0,0,0,true);
+        head.setPadding(side,dp(12),side,dp(9));
         scroll=new ScrollView(this);scroll.setFillViewport(true);
+        scroll.setVerticalFadingEdgeEnabled(true);scroll.setFadingEdgeLength(dp(18));
+        scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->updateHeading());
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         nav=box(root,0,0,0,true);
         nav.setBackground(Frost.panel(0,dp(1),0xf9fbffff,0xf1eaf5f6));
         nav.setPadding(dp(14),dp(6),dp(14),dp(6));
         page=new LinearLayout(this);page.setOrientation(1);
-        int side=dp(Math.max(16,(getResources().getConfiguration().screenWidthDp-580)/2));
-        page.setPadding(side,dp(16),side,dp(28));
+        page.setPadding(side,dp(2),side,dp(28));
         scroll.addView(page);setContentView(root);
         tab=Devices.peers(p).isEmpty() && p.contains("mine")?1:0;
         if(saved!=null){
@@ -134,6 +139,7 @@ public class Main extends Activity {
     }
     protected void onActivityResult(int request,int resultCode,Intent data){
         super.onActivityResult(request,resultCode,data);
+        if(Offline.result(this,request,resultCode,data))return;
         if(request!=21)return;
         if(resultCode==RESULT_FIRST_USER){entry(null);return;}
         if(resultCode!=RESULT_OK||data==null)return;
@@ -202,14 +208,23 @@ public class Main extends Activity {
             item.setOnClickListener(v->select(index));
         }
     }
+    void updateHeading(){
+        if(tab!=1 || cards.isEmpty())return;
+        Card local=cards.get(0);
+        boolean compact=local.hero.getHeight()>0&&scroll.getScrollY()>=local.card.getTop();
+        String label=compact?"本机 · "+local.pct.getText():"本机状态";
+        if(!label.contentEquals(headingText.getText()))headingText.setText(label);
+        int color=compact?(local.report!=null&&local.report.band()>0?WARN:TEAL):INK;
+        if(headingText.getCurrentTextColor()!=color)headingText.setTextColor(color);
+    }
     void render(){
         result=budget=notificationState=updateState=null;
         page.removeAllViews();cards.clear();
         navigation();
         List<String> peers=Devices.peers(p);
-        LinearLayout head=box(page,0,0,0,true);
-        TextView headingText=txt(head,new String[]{"设备看板","本机状态","设置"}[tab],26,INK,true,0);
-        headingText.setAutoSizeTextTypeUniformWithConfiguration(18,26,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        head.removeAllViews();
+        headingText=txt(head,new String[]{"设备看板","本机状态","设置"}[tab],26,INK,true,0);
+        headingText.setAutoSizeTextTypeUniformWithConfiguration(14,26,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         headingText.setMaxLines(1);weight(headingText,1,0);
         if(Build.VERSION.SDK_INT>=28)headingText.setAccessibilityHeading(true);
         version=button(head,"",false,()->UpdateDialog.show(this));
@@ -244,7 +259,8 @@ public class Main extends Activity {
         update();
         int top=offsets[tab];
         scroll.scrollTo(0,0);
-        scroll.post(()->scroll.scrollTo(0,top));
+        TextView rendered=headingText;
+        scroll.post(()->{if(rendered==headingText){scroll.scrollTo(0,top);updateHeading();}});
     }
     void share(){
         if(sharing()){codeDialog();return;}
@@ -386,6 +402,7 @@ public class Main extends Activity {
             cards.size()+" 台设备  ·  今日剩余 "+left+" 次互动");
         status.setTextColor(paused||(!allowed()&&Devices.configured(p))?WARN:MUTED);
         for(Card c:cards)c.update();
+        updateHeading();
     }
     void confirm(int icon,String title,String msg,String yes,Runnable action){
         LinearLayout wrap=Glass.body(this);
@@ -461,7 +478,7 @@ public class Main extends Activity {
         Report report;
         TextView name,pct,power,stamp,ram,disk,temp,heat,up,foot;
         Gauge gauge;
-        LinearLayout stats,body;
+        LinearLayout card,hero,stats,body;
         Button disclosure;
         void expand(boolean open){
             body.setVisibility(open?View.VISIBLE:View.GONE);
@@ -498,8 +515,8 @@ public class Main extends Activity {
         Card(String source){
             code=source;
             if(code!=null){wire=new Wire(code);id=wire.topic;}
-            LinearLayout card=box(page,WHITE,14,12,false);
-            LinearLayout hero=box(card,FOREST,0,16,true);
+            card=box(page,WHITE,14,12,false);
+            hero=box(card,FOREST,0,16,true);
             LinearLayout left=box(hero,0,0,0,false);weight(left,1,0);
             name=txt(left,code==null?Devices.model():Devices.alias(p,id),19,LIME,true,0);
             name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);

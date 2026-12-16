@@ -27,6 +27,14 @@ if($apkPath -ne $asset){Copy-Item -LiteralPath $apkPath -Destination $asset}
 $hash=(Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
 $sum=Join-Path $dest 'SHA256SUMS.txt'
 Set-Content -LiteralPath $sum -Encoding ascii -Value "$hash  BatteryLink.apk"
+$index=Join-Path $dest 'BatteryLink.json'
+@{
+    tag_name="v$version"; draft=$false; prerelease=$false
+    assets=@(@{
+        name='BatteryLink.apk'; state='uploaded'; size=(Get-Item -LiteralPath $asset).Length
+        digest="sha256:$hash"; browser_download_url="https://github.com/$repo/releases/download/v$version/BatteryLink.apk"
+    })
+} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $index -Encoding utf8NoBOM
 Write-Output "v$version $hash"
 if(!$Publish){return}
 $changes=git status --porcelain
@@ -37,5 +45,5 @@ $account=& $Gh api user --jq .login
 if($LASTEXITCODE -or $account -ne 'lan0980'){throw 'Check GitHub account'}
 $head=& $Gh api "repos/$repo/commits/main" --jq .sha
 if($LASTEXITCODE -or $commit -ne $head){throw 'Push the reviewed source to main before publishing'}
-& $Gh release create "v$version" $asset $sum --repo $repo --target $commit --title "电量信使 v$version" --notes-file $notesPath --latest
+& $Gh release create "v$version" $asset $sum $index --repo $repo --target $commit --title "电量信使 v$version" --notes-file $notesPath --latest
 if($LASTEXITCODE){throw 'Release creation failed'}

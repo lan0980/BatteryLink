@@ -81,6 +81,9 @@ class Intent{
     String getStringExtra(String k){return qr;}
     boolean getBooleanExtra(String k,boolean d){return mutual;}
 }
+class Offline{
+    static boolean result(Main a,int request,int result,Intent data){return false;}
+}
 class Activity{
     void onActivityResult(int req,int res,Intent i){}
     int RESULT_OK=-1,RESULT_FIRST_USER=1;
