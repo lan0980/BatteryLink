@@ -46,7 +46,12 @@ class Button extends TextView{
     void setVisibility(int v){}
     void setOnClickListener(java.util.function.Consumer<Object> action){}
 }
-class Gravity{static int CENTER=0;}
+class Glass{
+    static final int INK=0,MUTED=0,TEAL=0;
+    static LinearLayout body(Main a){return new LinearLayout(a);}
+    static void digits(TextView v,int max){}
+    static void qr(ImageView image){}
+}
 class Typeface{static int MONOSPACE=1,BOLD=1;}
 class Color{static int WHITE=0;}
 class Bitmap{

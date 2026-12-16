@@ -11,27 +11,25 @@ import android.widget.*;
 final class UpdateDialog {
     static void show(Main a){
         SharedPreferences p=Updates.prefs(a);
-        LinearLayout panel=new LinearLayout(a);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(a.dp(20),a.dp(4),a.dp(20),a.dp(10));
-        ScrollView scroll=new ScrollView(a);scroll.addView(panel);
-        TextView info=a.txt(panel,"",16,0xff006559,true,4);
-        TextView last=a.txt(panel,"",14,0xff304e62,false,6);
+        LinearLayout panel=Glass.body(a);
+        LinearLayout summary=a.box(panel,0,0,14,false);
+        summary.setBackground(Glass.tint(a,false));
+        a.txt(summary,"当前版本  "+Updates.current(a),14,Glass.MUTED,false,0);
+        TextView info=a.txt(summary,"",17,Glass.TEAL,true,5);
+        TextView last=a.txt(summary,"",14,Glass.MUTED,false,6);
         Button install=a.button(panel,"确认安装",true,()->install(a));
-        Button check=a.button(panel,"立即检查",false,()->{
+        Button check=a.button(panel,"立即检查",!Updates.ready(a),()->{
             if(Updates.start(a,false,()->{})==null)a.toast("正在检查，请稍候");
         });
-        a.txt(panel,"自动检查与下载",16,0xff123349,true,20);
+        a.txt(panel,"自动检查与下载",16,Glass.INK,true,20);
         String[] labels={"每天一次","每 30 分钟","关闭自动更新"};
         int[] minutes={Updates.DAILY,30,0};
         RadioGroup options=new RadioGroup(a);
-        options.setBackground(Frost.panel(a.dp(16),a.dp(1),0xffeffaf6,0xffe5f2fa));
+        options.setBackground(Glass.surface(a));
         options.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
         for(int i=0;i<labels.length;i++){
             RadioButton b=new RadioButton(a);
-            b.setId(View.generateViewId());b.setText(labels[i]);b.setTextSize(16);b.setTextColor(0xff123349);
-            b.setButtonTintList(android.content.res.ColorStateList.valueOf(0xff006559));
-            b.setMinHeight(a.dp(48));options.addView(b);
+            b.setId(View.generateViewId());b.setText(labels[i]);Glass.choice(b);options.addView(b,-1,-2);
             if(minutes[i]==Updates.interval(a))options.check(b.getId());
         }
         options.setOnCheckedChangeListener((g,id)->{
@@ -44,7 +42,7 @@ final class UpdateDialog {
             }
         });
         a.add(panel,options,4);
-        a.txt(panel,"通过 Wi-Fi 或移动数据从 GitHub 下载。校验通过后，由你确认安装。休眠或离线时检查可能延后。",14,0xff304e62,false,10);
+        a.txt(panel,"通过 Wi-Fi 或移动数据从 GitHub 下载。校验通过后，由你确认安装。休眠或离线时检查可能延后。",14,Glass.MUTED,false,10);
         Button notifications=a.button(panel,"开启更新通知",false,()->{
             try{a.startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE,a.getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,"updates"));}
@@ -54,8 +52,7 @@ final class UpdateDialog {
             try{a.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+Release.REPO+"/releases/latest")));}
             catch(RuntimeException e){a.toast("请先安装浏览器");}
         });
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("版本更新  ·  "+Updates.current(a))
-            .setView(scroll).setNegativeButton("关闭",null).create();
+        AlertDialog dialog=Glass.dialog(a,Symbol.DOWNLOAD,"版本更新",panel).setNegativeButton("关闭",null).create();
         Handler h=new Handler(Looper.getMainLooper());
         Runnable refresh=new Runnable(){
             public void run(){
@@ -63,7 +60,11 @@ final class UpdateDialog {
                 info.setText(working?Updates.progress:p.getString("message","将在联网时自动检查"));
                 long when=p.getLong("checked",0);
                 last.setText(when==0?"尚未完成检查":"上次成功检查  "+android.text.format.DateFormat.format("MM-dd HH:mm",when));
-                install.setVisibility(Updates.ready(a)?View.VISIBLE:View.GONE);
+                boolean ready=Updates.ready(a);
+                install.setVisibility(ready?View.VISIBLE:View.GONE);
+                if(!Boolean.valueOf(ready).equals(check.getTag())){
+                    check.setTag(ready);Glass.action(check,!ready,false);
+                }
                 install.setText("安装 "+Updates.pending(a));install.setEnabled(!working);
                 check.setEnabled(!working);
                 check.setText(working?"请稍候…":"立即检查");
@@ -74,11 +75,11 @@ final class UpdateDialog {
             }
         };
         dialog.setOnDismissListener(d->h.removeCallbacks(refresh));
-        dialog.show();refresh.run();
+        Glass.show(dialog);refresh.run();
     }
     static void install(Main a){
         if(!a.getPackageManager().canRequestPackageInstalls()){
-            a.confirm("允许安装应用更新","请在系统设置中允许「电量信使」安装应用，然后返回这里再次点安装。","去设置",()->{
+            a.confirm(Symbol.DOWNLOAD,"允许安装应用更新","请在系统设置中允许「电量信使」安装应用，然后返回这里再次点安装。","去设置",()->{
                 try{a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:"+a.getPackageName())));}
                 catch(RuntimeException e){a.settings();}

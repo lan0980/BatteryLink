@@ -12,10 +12,10 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 import io.lan.batterylink.Wire.Report;
+import static io.lan.batterylink.Glass.*;
 
 public class Main extends Activity {
-    private static final int BG=0xffd7edea, INK=0xff123349, FOREST=0xff17455b, TEAL=0xff006559,
-        MUTED=0xff304e62, LIME=0xffb5f6e3, PALE=0xc9eef9fa, WHITE=Color.WHITE;
+    private static final int FOREST=0xff17455b, LIME=0xffb5f6e3;
     SharedPreferences p;
     LinearLayout page;
     ScrollView scroll;
@@ -25,9 +25,9 @@ public class Main extends Activity {
     final int[] offsets=new int[3];
     final Bundle details=new Bundle();
     TextView notificationState,updateState;
-    static final int WARN=0xff984017;
     final List<Card> cards=new ArrayList<>();
-    TextView status,result,budget,version;
+    TextView status,result,budget;
+    Button version;
     Runnable afterPermission;
     PairFlow flow;
     final Handler handler=new Handler(Looper.getMainLooper());
@@ -39,7 +39,7 @@ public class Main extends Activity {
     LinearLayout box(LinearLayout parent,int color,int top,int pad,boolean row) {
         LinearLayout v=new LinearLayout(this); v.setOrientation(row?0:1);
         v.setGravity(row?Gravity.CENTER_VERTICAL:Gravity.START);
-        if(color==WHITE)v.setBackground(Frost.panel(dp(24),dp(1),0xeefcffff,0xc7f2f9ff));
+        if(color==WHITE)v.setBackground(Glass.surface(this));
         else if(color==FOREST)v.setBackground(Frost.panel(dp(20),dp(1),0xf91b5260,0xf22a4669));
         else if(color!=0)v.setBackground(bg(color,22));
         v.setPadding(dp(pad),dp(pad),dp(pad),dp(pad));
@@ -55,29 +55,19 @@ public class Main extends Activity {
         add(parent,t,top);return t;
     }
     Button button(LinearLayout parent,String s,boolean primary,Runnable run) {
-        Button b=new Button(this); b.setText(s);b.setTextSize(16);b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(primary?WHITE:TEAL);b.setAllCaps(false); b.setElevation(0);b.setStateListAnimator(null);
-        b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(10),dp(12),dp(10),dp(12));b.setMinHeight(dp(52));
-        b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x30008277),
-            bg(primary?TEAL:PALE,16),null));
+        Button b=new Button(this);b.setText(s);Glass.action(b,primary,false);
         b.setOnClickListener(v->run.run());add(parent,b,12);return b;
     }
     public void onCreate(Bundle saved){
         super.onCreate(saved);
         p=Monitor.prefs(this);Monitor.channels(this);
         Updates.initialize(this,false);
-        getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackground(new Frost());
+        LinearLayout root=new LinearLayout(this);root.setOrientation(1);Glass.screen(this,root);
         scroll=new ScrollView(this);scroll.setFillViewport(true);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         nav=box(root,0,0,0,true);
         nav.setBackground(Frost.panel(0,dp(1),0xf9fbffff,0xf1eaf5f6));
         nav.setPadding(dp(14),dp(6),dp(14),dp(6));
-        if(Build.VERSION.SDK_INT>=35) root.setOnApplyWindowInsetsListener((v,w)->{
-            Insets k=w.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
-            v.setPadding(k.left,k.top,k.right,k.bottom);return w;
-        });
         page=new LinearLayout(this);page.setOrientation(1);
         int side=dp(Math.max(16,(getResources().getConfiguration().screenWidthDp-580)/2));
         page.setPadding(side,dp(16),side,dp(28));
@@ -113,15 +103,15 @@ public class Main extends Activity {
     }
     void manualCode(){
         String code=p.getString("mine",null);if(code==null)return;
-        LinearLayout wrap=new LinearLayout(this);wrap.setOrientation(1);wrap.setPadding(dp(22),dp(12),dp(22),0);
+        LinearLayout wrap=Glass.body(this);
         txt(wrap,"在另一部手机点「手动输入配对码」，按顺序输入下面两行。",15,MUTED,false,0);
         String s=Wire.format(code);
         TextView v=txt(wrap,s.substring(0,14)+"\n"+s.substring(15),22,TEAL,true,16);
-        v.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);
+        Glass.digits(v,22);
         txt(wrap,"配对码相当于密钥，请勿转发。输入完成后点「发送测试提醒」。",14,MUTED,false,14);
-        AlertDialog d=new AlertDialog.Builder(this).setTitle("本机配对码").setView(wrap)
+        AlertDialog d=Glass.dialog(this,Symbol.KEY,"本机配对码",wrap)
             .setPositiveButton("知道了",null).create();
-        d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);d.show();
+        d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);Glass.show(d);
     }
 
     boolean on(){return p.getBoolean("on",false);}
@@ -213,14 +203,17 @@ public class Main extends Activity {
         }
     }
     void render(){
-        version=result=budget=notificationState=updateState=null;
+        result=budget=notificationState=updateState=null;
         page.removeAllViews();cards.clear();
         navigation();
         List<String> peers=Devices.peers(p);
         LinearLayout head=box(page,0,0,0,true);
-        weight(txt(head,new String[]{"设备看板","本机状态","设置"}[tab],26,INK,true,0),1,0);
+        TextView headingText=txt(head,new String[]{"设备看板","本机状态","设置"}[tab],26,INK,true,0);
+        headingText.setAutoSizeTextTypeUniformWithConfiguration(18,26,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        headingText.setMaxLines(1);weight(headingText,1,0);
+        if(Build.VERSION.SDK_INT>=28)headingText.setAccessibilityHeading(true);
         version=button(head,"",false,()->UpdateDialog.show(this));
-        version.setTextSize(14);
+        version.setTextSize(14);version.setMaxWidth(dp(Math.max(108,getResources().getConfiguration().screenWidthDp/2-16)));
         version.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         status=txt(page,"",14,MUTED,false,5);
         if(Devices.configured(p) && !on())button(page,"恢复监测",true,()->permission(()->{
@@ -267,40 +260,40 @@ public class Main extends Activity {
         request(null);toast("已请求刷新，30 秒内的重复请求会合并");
     }
     void addDialog(){
-        LinearLayout wrap=new LinearLayout(this);wrap.setOrientation(1);
-        wrap.setPadding(dp(20),dp(10),dp(20),dp(10));
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("添加设备").setView(wrap).setNegativeButton("取消",null).create();
-        addControls(wrap,dialog);dialog.show();
+        LinearLayout wrap=Glass.body(this);
+        AlertDialog dialog=Glass.dialog(this,Symbol.DEVICES,"添加设备",wrap).setNegativeButton("取消",null).create();
+        addControls(wrap,dialog);Glass.show(dialog);
     }
     void addControls(LinearLayout parent,AlertDialog... dialogs){
             CheckBox mutual=new CheckBox(this);
-            mutual.setText("同时邀请对方查看本机");mutual.setTextSize(16);mutual.setTextColor(INK);
-            mutual.setButtonTintList(ColorStateList.valueOf(TEAL));add(parent,mutual,8);
-            TextView note=txt(parent,"",13,MUTED,false,0);
+            mutual.setText("同时邀请对方查看本机");Glass.choice(mutual);add(parent,mutual,0);
+            TextView note=txt(parent,"",14,MUTED,false,0);
             Runnable explain=()->note.setText(mutual.isChecked()?
                 "对方确认后，可查看本机型号、"+(sharing()&&extra()?"电量、开机时长、内存、存储和温度。":"电量与充电状态。详细共享可另行开启。"):
                 !sharing()?"默认单向添加，本机未共享。":
                 "本机已开启"+(extra()?"详细状态":"电量")+"共享。扫码不会给新设备本机配对码。");
             mutual.setOnCheckedChangeListener((v,checked)->explain.run());explain.run();
-            button(parent,"扫码添加",true,()->{if(dialogs.length>0)dialogs[0].dismiss();scan(mutual);});
+            Button scanButton=button(parent,"扫码添加",true,()->{if(dialogs.length>0)dialogs[0].dismiss();scan(mutual);});
+            scanButton.setCompoundDrawables(new Symbol(Symbol.SCAN,WHITE,dp(21)),null,null,null);
             button(parent,"手动输入配对码",false,()->{if(dialogs.length>0)dialogs[0].dismiss();entry(null);});
     }
     LinearLayout section(String title){
-        txt(page,title,16,INK,true,22);
+        TextView label=txt(page,title,16,TEAL,true,22);
+        if(Build.VERSION.SDK_INT>=28)label.setAccessibilityHeading(true);
         return box(page,WHITE,8,8,false);
     }
     TextView setting(LinearLayout panel,int icon,String title,String hint,Runnable action){
         if(panel.getChildCount()>0){
             View line=new View(this);line.setBackgroundColor(0x1f345e67);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,Math.max(1,dp(.7f)));
-            lp.leftMargin=dp(48);lp.rightMargin=dp(8);panel.addView(line,lp);
+            lp.leftMargin=dp(58);lp.rightMargin=dp(8);panel.addView(line,lp);
         }
         LinearLayout row=box(panel,0,0,0,true);
-        row.setPadding(dp(9),dp(13),dp(7),dp(13));
+        row.setPadding(dp(5),dp(13),dp(5),dp(13));
         row.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x25007168),bg(0,14),null));
         row.setOnClickListener(v->action.run());
-        ImageView mark=new ImageView(this);mark.setImageDrawable(new Symbol(icon,TEAL,dp(22)));
-        mark.setScaleType(ImageView.ScaleType.FIT_CENTER);row.addView(mark,dp(22),dp(22));
+        ImageView mark=new ImageView(this);Glass.badge(mark,icon,icon==Symbol.POWER);
+        row.addView(mark,dp(38),dp(38));
         LinearLayout copy=box(row,0,0,0,false);weight(copy,1,13);
         txt(copy,title,16,INK,true,0);
         TextView sub=txt(copy,hint,14,MUTED,false,4);
@@ -315,7 +308,7 @@ public class Main extends Activity {
         if(sharing()){
             setting(group,Symbol.EYE,"详细状态共享",extra()?"已开启 · 内存、存储、开机时长与温度":"已关闭 · 只共享型号、电量与充电状态",()->{
                 if(extra()){p.edit().putBoolean("extra",false).apply();restart();return;}
-                confirm("向所有持码者共享？","开启后，持有此配对码的设备都能查看本机内存、存储、开机时长和温度。"
+                confirm(Symbol.SHARE,"向所有持码者共享？","开启后，持有此配对码的设备都能查看本机内存、存储、开机时长和温度。"
                     +(p.getBoolean("instant",true)?"对方也可以请求刷新。":""),"开启共享",()->permission(()->{
                     p.edit().putBoolean("extra",true).apply();restart();
                 }));
@@ -323,10 +316,10 @@ public class Main extends Activity {
             if(on())setting(group,Symbol.PULSE,"发送测试提醒","验证其他手机能否收到",()->permission(()->{
                 startForegroundService(new Intent(this,Monitor.class).setAction(Monitor.TEST));toast("正在发送测试");
             }));
-            setting(group,Symbol.KEY,"更换配对码","使旧码失效，需重新配对",()->confirm("更换配对码？","所有旧码都将失效。其他手机需要移除旧设备并添加新码。","更换",()->{
+            setting(group,Symbol.KEY,"更换配对码","使旧码失效，需重新配对",()->confirm(Symbol.KEY,"更换配对码？","所有旧码都将失效。其他手机需要移除旧设备并添加新码。","更换",()->{
                 p.edit().putString("mine",Wire.generate()).apply();restart();if(on())codeDialog();
             }));
-            setting(group,Symbol.POWER,"停止本机共享","清除本机配对码，保留接收列表",()->confirm("停止共享？","本机将停止上报并清除配对码，接收列表不受影响。","停止",()->{
+            setting(group,Symbol.POWER,"停止本机共享","清除本机配对码，保留接收列表",()->confirm(Symbol.POWER,"停止共享？","本机将停止上报并清除配对码，接收列表不受影响。","停止",()->{
                 p.edit().remove("mine").putBoolean("sharing",false).putBoolean("extra",false).apply();restart();
             })).setTextColor(WARN);
         }
@@ -338,22 +331,34 @@ public class Main extends Activity {
         notificationState=setting(group,Symbol.BELL,"通知与后台设置","",this::settings);
         setting(group,Symbol.PULSE,"本机通知自检","仅在本机模拟一次低电量提醒",()->permission(this::selfTest));
         result=txt(group,"",14,MUTED,false,4);result.setPadding(dp(10),0,dp(10),dp(10));
-        if(on())setting(group,Symbol.POWER,"暂停全部监测","暂停发送与接收，保留配对信息",()->confirm("暂停监测？","暂停期间收不到低电量提醒。之后可在任一页面恢复。","暂停",()->{
+        if(on())setting(group,Symbol.POWER,"暂停全部监测","暂停发送与接收，保留配对信息",()->confirm(Symbol.POWER,"暂停监测？","暂停期间收不到低电量提醒。之后可在任一页面恢复。","暂停",()->{
             p.edit().putBoolean("on",false).apply();restart();
         }));
         group=section("应用");
         updateState=setting(group,Symbol.DOWNLOAD,"版本更新","",()->UpdateDialog.show(this));
-        setting(group,Symbol.EYE,"隐私与使用说明","配对权限、后台运行与刷新额度",()->new AlertDialog.Builder(this)
-            .setTitle("使用说明").setMessage("配对码长期有效，持码者能读取并发布对应主题的消息。移除设备不会撤销对方权限。如需撤销，请在共享手机更换配对码。\n\n电量与详细状态在手机上加密。ntfy.sh 可见连接地址、主题和时间。备注仅存本机。\n\n手动刷新消耗互动额度，对方需开启详细共享和远程刷新。中转连接正常不代表对方在线。\n\n请允许通知、自启动、后台联网与运行。系统休眠可能延后上报。")
-            .setPositiveButton("知道了",null).show());
+        setting(group,Symbol.EYE,"隐私与使用说明","配对权限、后台运行与刷新额度",this::guide);
+    }
+    void guide(){
+        LinearLayout wrap=Glass.body(this);
+        String[][] tips={
+            {"配对与撤销","持有配对码的人可长期读取和发送该主题的消息。移除设备只会清除本机记录。要撤销权限，请在共享手机更换配对码。"},
+            {"数据与隐私","电量和详细状态在手机上加密。ntfy.sh 可见连接地址、主题和时间。设备备注仅存本机。"},
+            {"手动刷新","刷新消耗互动额度。对方需开启详细共享和远程刷新。中转连接正常也可能暂时收不到对方上报。"},
+            {"后台与通知","请允许通知、自启动、后台联网和运行。手机休眠时上报可能延后。"}
+        };
+        for(int i=0;i<tips.length;i++){
+            txt(wrap,tips[i][0],16,TEAL,true,i==0?0:16);
+            txt(wrap,tips[i][1],15,INK,false,5);
+        }
+        Glass.show(Glass.dialog(this,Symbol.EYE,"隐私与使用说明",wrap).setPositiveButton("知道了",null).create());
     }
     void update(){
         boolean ready=Updates.ready(this);
         version.setText(ready?"安装 "+Updates.pending(this):"更新 · "+Updates.current(this));
         if(!Boolean.valueOf(ready).equals(version.getTag())){
-            version.setTag(ready);version.setTextColor(ready?WHITE:TEAL);
-            version.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33007766),
-                bg(ready?TEAL:0xe5f6fffd,16),null));
+            version.setTag(ready);Glass.action(version,ready,false);version.setTextSize(14);
+            version.setCompoundDrawables(new Symbol(Symbol.DOWNLOAD,ready?WHITE:TEAL,dp(17)),null,null,null);
+            version.setCompoundDrawablePadding(dp(5));
         }
         long today=System.currentTimeMillis()/86400000;
         Plan plan=Devices.plan(p);
@@ -382,40 +387,65 @@ public class Main extends Activity {
         status.setTextColor(paused||(!allowed()&&Devices.configured(p))?WARN:MUTED);
         for(Card c:cards)c.update();
     }
-    void confirm(String title,String msg,String yes,Runnable action){
-        new AlertDialog.Builder(this).setTitle(title).setMessage(msg).setNegativeButton("取消",null)
-            .setPositiveButton(yes,(d,i)->action.run()).show();
+    void confirm(int icon,String title,String msg,String yes,Runnable action){
+        LinearLayout wrap=Glass.body(this);
+        txt(wrap,msg,16,INK,false,2);
+        AlertDialog d=Glass.dialog(this,icon,title,wrap).setNegativeButton("取消",null)
+            .setPositiveButton(yes,(dialog,i)->action.run()).create();
+        Glass.show(d,icon==Symbol.POWER||icon==Symbol.KEY);
     }
     void entry(String existing){
         String id=existing==null?null:new Wire(existing).topic;
-        LinearLayout wrap=new LinearLayout(this);wrap.setOrientation(1);wrap.setPadding(dp(22),dp(12),dp(22),0);
-        EditText name=new EditText(this);name.setHint("留空自动使用系统型号");name.setSingleLine();
+        LinearLayout wrap=Glass.body(this);
+        txt(wrap,"设备备注（选填）",14,INK,true,0);
+        EditText name=new EditText(this);name.setHint("留空使用系统型号");name.setSingleLine();Glass.field(name,false);
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)});add(wrap,name,4);
+        TextView nameError=inlineError(wrap,name);
         EditText input=new EditText(this);
+        TextView codeError;
         if(id==null){
-            input.setHint("22 位配对码");input.setSingleLine();
+            txt(wrap,"配对码",14,INK,true,14);
+            input.setHint("输入 22 位配对码");input.setSingleLine();Glass.field(input,false);
             input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
-            add(wrap,input,12);
+            add(wrap,input,4);
+            codeError=inlineError(wrap,input);
             txt(wrap,"手动输入仅单向添加。请使用对方二维码下方的配对码，短横线可省略。设备备注只保存在本机。",14,MUTED,false,10);
-        }else{ name.setText(Devices.custom(p,id));txt(wrap,"清空备注可恢复自动命名。当前型号  "+p.getString("model"+id,"等待对方上报"),14,MUTED,false,10);}
-        AlertDialog d=new AlertDialog.Builder(this).setTitle(id==null?"添加设备":"修改备注").setView(wrap)
+        }else{
+            codeError=null;name.setText(Devices.custom(p,id));
+            txt(wrap,"清空备注可恢复自动命名。当前型号  "+p.getString("model"+id,"等待对方上报"),14,MUTED,false,10);
+        }
+        AlertDialog d=Glass.dialog(this,id==null?Symbol.KEY:Symbol.PHONE,id==null?"手动添加":"修改备注",wrap)
             .setPositiveButton("保存",null).setNegativeButton("取消",null).create();
-        d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);d.show();
+        d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);Glass.show(d);
         d.getButton(-1).setOnClickListener(v->{
             String n=name.getText().toString().trim();
 
             List<String> codes=Devices.peers(p);
             for(String s:codes)if(!s.equals(existing)&&Devices.alias(p,new Wire(s).topic).equals(n)){
-                name.setError("备注已使用，请换个名字");return;
+                showError(name,nameError,"备注已使用，请换个名字");return;
             }
             if(id!=null){offsets[tab]=scroll.getScrollY();p.edit().putString("name"+id,n).putBoolean("manual"+id,!n.isEmpty()).apply();d.dismiss();render();return;}
             try{
                 String s=Wire.normalize(input.getText().toString());
-                if(s.equals(p.getString("mine","")) || codes.contains(s)){input.setError("本机或已添加的配对码");return;}
+                if(s.equals(p.getString("mine","")) || codes.contains(s)){showError(input,codeError,"本机或已添加的配对码");return;}
                 d.dismiss();permission(()->addDevice(s,n,true));
-            }catch(IllegalArgumentException e){input.setError(e.getMessage());}
+            }catch(IllegalArgumentException e){showError(input,codeError,e.getMessage());}
         });
+    }
+    TextView inlineError(LinearLayout parent,EditText field){
+        TextView error=txt(parent,"",14,WARN,true,5);error.setVisibility(View.GONE);
+        error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        field.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(Editable s){error.setVisibility(View.GONE);}
+        });
+        return error;
+    }
+    void showError(EditText field,TextView error,String message){
+        error.setText(message);error.setVisibility(View.VISIBLE);field.requestFocus();
+        error.post(()->error.requestRectangleOnScreen(new Rect(0,0,error.getWidth(),error.getHeight())));
     }
 
     String amount(long free,long total){
@@ -448,13 +478,14 @@ public class Main extends Activity {
         void metric(boolean memory){
             int accent=memory?0xff006b62:0xff244e9a;
             LinearLayout tile=box(stats,0,10,13,false);
-            tile.setBackground(Frost.panel(dp(16),dp(1),0xfaffffff,memory?0xd6d4f3e9:0xd6dbeafa));
+            tile.setBackground(Glass.tint(Main.this,!memory));
             LinearLayout row=box(tile,0,0,0,true);
             weight(txt(row,memory?"运行内存可用":"内部存储可用",15,INK,true,0),1,0);
             TextView percent=txt(row,"",17,accent,true,0);
             percent.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
             TextView amount=txt(tile,"",19,INK,true,5);
-            amount.setFontFeatureSettings("tnum");
+            amount.setFontFeatureSettings("tnum");amount.setMaxLines(1);
+            amount.setAutoSizeTextTypeUniformWithConfiguration(12,19,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             Frost.Meter bar=new Frost.Meter(Main.this,accent);
             add(tile,bar,10);bar.getLayoutParams().height=dp(9);
             if(memory){ram=amount;ramPercent=percent;ramBar=bar;}
@@ -472,10 +503,13 @@ public class Main extends Activity {
             LinearLayout left=box(hero,0,0,0,false);weight(left,1,0);
             name=txt(left,code==null?Devices.model():Devices.alias(p,id),19,LIME,true,0);
             name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
-            pct=txt(left,"—",38,WHITE,true,2);pct.setFontFeatureSettings("tnum");
+            pct=txt(left,"—",38,WHITE,true,2);pct.setFontFeatureSettings("tnum");pct.setMaxLines(1);
+            pct.setAutoSizeTextTypeUniformWithConfiguration(20,38,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             power=txt(left,"",14,0xffd7efea,false,0);
             gauge=new Gauge();hero.addView(gauge,dp(72),dp(76));
-            stamp=txt(card,"",13,MUTED,false,10);
+            stamp=txt(card,"",14,MUTED,false,12);
+            stamp.setCompoundDrawables(new Symbol(Symbol.CLOCK,MUTED,dp(17)),null,null,null);
+            stamp.setCompoundDrawablePadding(dp(6));
             if(code!=null){
                 LinearLayout row=box(card,0,9,0,true);
                 disclosure=button(row,"",false,()->{
@@ -499,8 +533,8 @@ public class Main extends Activity {
             if(code!=null){
                 LinearLayout row=box(body,0,12,0,true);
                 weight(button(row,"修改备注",false,()->entry(code)),1,0);
-                Button remove=button(row,"移除设备",false,()->confirm("移除设备？","只清除此设备在本机的记录，其他手机不受影响。","移除",this::remove));
-                remove.setTextColor(WARN);weight(remove,1,8);
+                Button remove=button(row,"移除设备",false,()->confirm(Symbol.POWER,"移除设备？","只清除此设备在本机的记录，其他手机不受影响。","移除",this::remove));
+                Glass.action(remove,false,true);weight(remove,1,8);
                 expand(details.getBoolean(id,Devices.peers(p).size()==1));
             }
         }

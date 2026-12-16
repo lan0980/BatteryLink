@@ -20,39 +20,69 @@ public class Scan extends Activity implements TextureView.SurfaceTextureListener
     boolean foreground,done;
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     TextView text(LinearLayout page,String msg,int size){
-        TextView t=new TextView(this);t.setTextColor(Color.WHITE);t.setTextSize(size);
-        t.setText(msg);t.setGravity(Gravity.CENTER);t.setPadding(0,dp(9),0,dp(9));
+        TextView t=new TextView(this);t.setTextColor(Glass.MUTED);t.setTextSize(size);
+        t.setText(msg);t.setGravity(Gravity.CENTER);t.setLineSpacing(dp(2),1.05f);
         page.addView(t,-1,-2);return t;
+    }
+    final class Finder extends View{
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Path border=new Path();
+        Finder(){super(Scan.this);}
+        protected void onSizeChanged(int w,int h,int oldW,int oldH){
+            float gap=w*.075f,arm=w*.11f,r=dp(10);
+            border.reset();border.moveTo(gap,gap+arm);border.lineTo(gap,gap+r);
+            border.quadTo(gap,gap,gap+r,gap);border.lineTo(gap+arm,gap);
+        }
+        protected void onDraw(Canvas c){
+            float w=getWidth(),gap=w*.075f;
+            paint.setStyle(Paint.Style.FILL);paint.setColor(0x70092732);
+            c.drawRect(0,0,w,gap,paint);c.drawRect(0,w-gap,w,w,paint);
+            c.drawRect(0,gap,gap,w-gap,paint);c.drawRect(w-gap,gap,w,w-gap,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);
+            c.save();
+            for(int i=0;i<4;i++){
+                paint.setStrokeWidth(dp(6));paint.setColor(0x88012e36);c.drawPath(border,paint);
+                paint.setStrokeWidth(dp(3));paint.setColor(0xffa4ffe2);c.drawPath(border,paint);
+                c.rotate(90,w/2,w/2);
+            }
+            c.restore();
+        }
     }
     public void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(0xff102f31);
-        if(Build.VERSION.SDK_INT>=35)scroll.setOnApplyWindowInsetsListener((v,w)->{
-            Insets i=w.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            v.setPadding(i.left,i.top,i.right,i.bottom);return w;
-        });
+        ScrollView scroll=new ScrollView(this);Glass.screen(this,scroll);scroll.setFillViewport(true);
         LinearLayout page=new LinearLayout(this);page.setOrientation(1);page.setGravity(Gravity.CENTER_HORIZONTAL);
-        page.setPadding(dp(20),dp(14),dp(20),dp(18));scroll.addView(page);
-        text(page,"扫描电量信使二维码",21).setTypeface(Typeface.DEFAULT_BOLD);
-        hint=text(page,"将对方手机上的完整二维码放入取景框",14);
-        int side=Math.min(getResources().getDisplayMetrics().widthPixels-dp(44),
-            (int)(getResources().getDisplayMetrics().heightPixels*.47));
+        int margin=dp(Math.max(16,(getResources().getConfiguration().screenWidthDp-440)/2));
+        page.setPadding(margin,dp(20),margin,dp(18));scroll.addView(page);
+        TextView title=text(page,"扫码添加设备",24);title.setTextColor(Glass.INK);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        hint=text(page,"将对方的电量信使二维码放入四角标记内",15);
+        hint.setPadding(0,dp(8),0,dp(16));hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        int side=dp(Math.min(400,Math.min(getResources().getConfiguration().screenWidthDp-40,
+            Math.max(200,(int)(getResources().getConfiguration().screenHeightDp*.46)))));
         FrameLayout frame=new FrameLayout(this);
-        frame.setBackgroundColor(0xffc0f691);frame.setPadding(dp(2),dp(2),dp(2),dp(2));
-        preview=new TextureView(this);frame.addView(preview,-1,-1);page.addView(frame,side,side);
-        mutual=new CheckBox(this);mutual.setText("同时邀请对方查看本机");
-        mutual.setChecked(getIntent().getBooleanExtra("mutual",false));
-        mutual.setTextColor(Color.WHITE);mutual.setTextSize(17);
-        mutual.setButtonTintList(android.content.res.ColorStateList.valueOf(0xffc0f691));page.addView(mutual,-1,-2);
-        TextView privacy=text(page,"",14);
+        frame.setBackground(Frost.panel(dp(22),dp(2),0xff143946,0xff102f31));frame.setClipToOutline(true);
+        frame.setPadding(0,0,0,0);
+        preview=new TextureView(this);frame.addView(preview,-1,-1);frame.addView(new Finder(),-1,-1);
+        page.addView(frame,side,side);
+        LinearLayout options=Glass.body(this);options.setBackground(Glass.surface(this));
+        options.setPadding(dp(16),dp(10),dp(16),dp(16));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(16);page.addView(options,lp);
+        mutual=new CheckBox(this);mutual.setText("同时邀请对方查看本机");Glass.choice(mutual);
+        mutual.setChecked(getIntent().getBooleanExtra("mutual",false));options.addView(mutual,-1,-2);
+        TextView privacy=text(options,"",14);privacy.setGravity(Gravity.START);
         String mode=getIntent().getStringExtra("mode");
         Runnable explain=()->privacy.setText(mutual.isChecked()?
-            "对方核对数字并同意后，将能查看本机"+mode+"。":"扫码只添加对方，不会把本机配对码发给对方。");
+            "对方核对数字并同意后，将能查看本机"+mode+"。":"仅添加对方，不会向对方发送本机配对码。");
         mutual.setOnCheckedChangeListener((v,checked)->explain.run());explain.run();
-        Button manual=new Button(this);manual.setText("改用手动输入");manual.setOnClickListener(v->{setResult(RESULT_FIRST_USER);finish();});
-        page.addView(manual,-1,-2);
-        TextView back=text(page,"取消",16);back.setOnClickListener(v->finish());
+        LinearLayout actions=new LinearLayout(this);
+        LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(-1,-2);row.topMargin=dp(14);page.addView(actions,row);
+        Button back=new Button(this);back.setText("取消");Glass.action(back,false,false);
+        back.setOnClickListener(v->finish());actions.addView(back,new LinearLayout.LayoutParams(0,-2,1));
+        Button manual=new Button(this);manual.setText("改用手动输入");Glass.action(manual,true,false);
+        manual.setOnClickListener(v->{setResult(RESULT_FIRST_USER);finish();});
+        LinearLayout.LayoutParams more=new LinearLayout.LayoutParams(0,-2,1.85f);more.leftMargin=dp(10);actions.addView(manual,more);
         setContentView(scroll);preview.setSurfaceTextureListener(this);
         if(checkSelfPermission("android.permission.CAMERA")!=0)requestPermissions(new String[]{"android.permission.CAMERA"},7);
     }

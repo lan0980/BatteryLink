@@ -51,38 +51,39 @@ final class PairFlow {
         }));
     }
     LinearLayout panel(){
-        LinearLayout wrap=new LinearLayout(a);wrap.setOrientation(1);
-        wrap.setPadding(a.dp(20),a.dp(8),a.dp(20),a.dp(10));return wrap;
+        return Glass.body(a);
     }
     void show(String title,LinearLayout wrap,String negative,Runnable cancel){
         if(dialog!=null)dialog.dismiss();
-        ScrollView scroll=new ScrollView(a);scroll.addView(wrap);
-        dialog=new AlertDialog.Builder(a).setTitle(title).setView(scroll)
+        dialog=Glass.dialog(a,peer==null?Symbol.SCAN:Symbol.SHARE,title,wrap)
             .setNegativeButton(negative,(d,i)->cancel.run()).create();
         dialog.setCanceledOnTouchOutside(false);dialog.setOnCancelListener(d->cancel.run());
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        dialog.show();
+        Glass.show(dialog);
     }
     void deadline(){
         ui.postDelayed(()->finish(sent?"未确认送达，请在对方设备页核对":"本次互看邀请已过期，可重新扫码"),180000);
     }
+    LinearLayout offerPanel(String code)throws Exception{
+        LinearLayout wrap=panel();
+        state=a.txt(wrap,"对方打开「设备 → 扫码添加」。如需互看，请在扫码前勾选邀请，并保持本页打开。当前共享"+(a.extra()?"电量和详细状态。":"电量和充电状态。"),14,Glass.MUTED,false,2);
+        ImageView image=new ImageView(a);
+        int size=Math.min(900,a.getResources().getDisplayMetrics().widthPixels);
+        BitMatrix matrix=Pair.image(offer,size);
+        int[] pixels=new int[size*size];
+        for(int i=0;i<pixels.length;i++)pixels[i]=matrix.get(i%size,i/size)?0xff081c1c:Color.WHITE;
+        image.setImageBitmap(Bitmap.createBitmap(pixels,size,size,Bitmap.Config.ARGB_8888));
+        Glass.qr(image);image.setAdjustViewBounds(true);image.setContentDescription("本机私密配对二维码");a.add(wrap,image,12);
+        String s=Wire.format(code);
+        TextView backup=a.txt(wrap,s.substring(0,14)+"\n"+s.substring(15),19,Glass.TEAL,true,10);
+        Glass.digits(backup,19);
+        a.txt(wrap,"二维码包含长期配对码，仅向可信设备展示。互看邀请窗口为 3 分钟。",14,Glass.MUTED,false,10);
+        return wrap;
+    }
     void display(String code){
         try{
             owner=Pair.keys();offer=Pair.offer(code,owner);
-            LinearLayout wrap=panel();
-            state=a.txt(wrap,"对方打开「设备 → 扫码添加」。如需互看，请在扫码前勾选邀请，并保持本页打开。当前共享"+(a.extra()?"电量和详细状态。":"电量和充电状态。"),14,0xff335b5a,false,2);
-            ImageView image=new ImageView(a);
-            int size=Math.min(900,a.getResources().getDisplayMetrics().widthPixels);
-            BitMatrix matrix=Pair.image(offer,size);
-            int[] pixels=new int[size*size];
-            for(int i=0;i<pixels.length;i++)pixels[i]=matrix.get(i%size,i/size)?0xff081c1c:Color.WHITE;
-            image.setImageBitmap(Bitmap.createBitmap(pixels,size,size,Bitmap.Config.ARGB_8888));
-            image.setAdjustViewBounds(true);image.setContentDescription("本机私密配对二维码");a.add(wrap,image,4);
-            String s=Wire.format(code);
-            TextView backup=a.txt(wrap,s.substring(0,14)+"\n"+s.substring(15),19,0xff007467,true,0);
-            backup.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);backup.setGravity(Gravity.CENTER);
-            a.txt(wrap,"二维码包含长期配对码，仅向可信设备展示。互看邀请窗口为 3 分钟。",13,0xff536766,false,10);
-            show("扫码查看本机",wrap,"关闭",this::close);
+            show("扫码查看本机",offerPanel(code),"关闭",this::close);
             deadline();
             listen(Pair.inbox(offer),msg->{
                 Pair session=Pair.accept(offer,owner,msg);
@@ -94,17 +95,17 @@ final class PairFlow {
     }
     void confirm(){
         LinearLayout wrap=panel();
-        a.txt(wrap,"对方邀请你也查看它的状态。请确认两台手机显示相同的数字。",16,0xff143f3e,false,8);
+        a.txt(wrap,"对方邀请你也查看它的状态。请确认两台手机显示相同的数字。",16,Glass.INK,false,8);
         pin(wrap);
-        state=a.txt(wrap,"拒绝互看不会撤销对方已获得的本机查看权限。",14,0xff526d6b,false,6);
+        state=a.txt(wrap,"拒绝互看不会撤销对方已获得的本机查看权限。",14,Glass.MUTED,false,6);
         Button yes=a.button(wrap,"数字一致，同意互看",true,()->answer(true));
         show("确认互看邀请",wrap,"拒绝",()->answer(false));
         acceptButton=yes;
     }
     Button acceptButton;
     void pin(LinearLayout wrap){
-        TextView digits=a.txt(wrap,peer.pin.substring(0,3)+"  "+peer.pin.substring(3),32,0xff007467,true,14);
-        digits.setGravity(Gravity.CENTER);
+        TextView digits=a.txt(wrap,peer.pin.substring(0,3)+"  "+peer.pin.substring(3),32,Glass.TEAL,true,14);
+        Glass.digits(digits,32);
     }
     void answer(boolean yes){
         if(ended||approved)return;
@@ -139,10 +140,10 @@ final class PairFlow {
         try{
             peer=Pair.scan(qr);
             LinearLayout wrap=panel();
-            a.txt(wrap,"已添加对方。请让对方在二维码页面核对数字并确认。",16,0xff143f3e,false,8);
+            a.txt(wrap,"已添加对方。请让对方在二维码页面核对数字并确认。",16,Glass.INK,false,8);
             pin(wrap);
             state=a.txt(wrap,"请在对方二维码关闭前完成确认。对方同意后，将能查看本机型号、"+
-                (a.extra()?"电量和已开启的详细状态。":"电量与充电状态。")+"取消或被拒绝不会改变现有共享。",14,0xff526d6b,false,8);
+                (a.extra()?"电量和已开启的详细状态。":"电量与充电状态。")+"取消或被拒绝不会改变现有共享。",14,Glass.MUTED,false,8);
             show("等待对方同意互看",wrap,"取消邀请",this::close);deadline();
             listen(peer.reply,msg->{
                 String answer=peer.read("answer",msg);

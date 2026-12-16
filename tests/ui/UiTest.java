@@ -49,6 +49,90 @@ public class UiTest {
             assertTrue(t.getWidth()>65);assertEquals(1,t.getLineCount());
         }
     }
+    AlertDialog dialog(String title,boolean secure){
+        AlertDialog d=(AlertDialog)org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertTrue(d.isShowing());
+        Window win=d.getWindow();
+        View root=win.getDecorView();
+        assertNotNull(title,find(root,title));
+        assertEquals(secure,(win.getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0);
+        int width=win.getAttributes().width;
+        assertTrue(width>250&&width<360);
+        root.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(530,View.MeasureSpec.AT_MOST));
+        root.layout(0,0,width,root.getMeasuredHeight());
+        for(int id:new int[]{-1,-2}){
+            Button b=d.getButton(id);if(b==null||b.getVisibility()==View.GONE)continue;
+            assertTrue(title,b.getBackground() instanceof android.graphics.drawable.RippleDrawable);
+            assertTrue(title+" "+b.getWidth()+"x"+b.getHeight(),b.getHeight()>=48&&b.getWidth()>=48);
+            android.graphics.Rect box=new android.graphics.Rect(0,0,b.getWidth(),b.getHeight());
+            ((ViewGroup)root).offsetDescendantRectToMyCoords(b,box);
+            assertTrue(title+box,box.left>=0&&box.right<=width&&box.bottom<=530);
+        }
+        return d;
+    }
+    @Test @Config(qualifiers="zh-rCN-w320dp-h640dp-mdpi") public void pairingPanels() throws Exception{
+        RuntimeEnvironment.setFontScale(1.3f);
+        Main a=start();a.addDialog();
+        AlertDialog d=dialog("添加设备",false);
+        View root=d.getWindow().getDecorView();
+        assertFalse(((CheckBox)find(root,"同时邀请对方查看本机")).isChecked());
+        find(root,"手动输入配对码").performClick();
+        assertFalse(d.isShowing());
+        d=dialog("手动添加",true);d.getButton(-1).performClick();
+        assertEquals(View.VISIBLE,find(d.getWindow().getDecorView(),"配对码有误，请核对全部 22 位").getVisibility());
+        assertTrue(d.isShowing());assertTrue(Devices.peers(a.p).isEmpty());d.dismiss();
+        a.p.edit().putString("mine",first).apply();a.manualCode();
+        d=dialog("本机配对码",true);d.dismiss();
+        PairFlow flow=new PairFlow(a);
+        flow.offer=Pair.offer(first,Pair.keys());
+        LinearLayout panel=flow.offerPanel(first);
+        flow.show("扫码查看本机",panel,"关闭",flow::close);
+        dialog("扫码查看本机",true);
+        ImageView qr=(ImageView)panel.getChildAt(1);
+        assertTrue(qr.getHeight()>150&&qr.getWidth()>=qr.getHeight());
+        TextView backup=(TextView)panel.getChildAt(2);
+        assertEquals(first,Wire.normalize(backup.getText().toString()));
+        assertEquals(2,backup.getLineCount());
+        flow.peer=Pair.scan(flow.offer);flow.confirm();
+        dialog("确认互看邀请",true);
+        assertNotNull(flow.acceptButton);assertFalse(flow.approved);flow.close();
+        assertFalse(a.sharing());
+    }
+    @Test public void scanAndFallback(){
+        Intent intent=new Intent().putExtra("mode","型号、电量与充电状态");
+        Scan scan=Robolectric.buildActivity(Scan.class,intent).create().get();
+        View root=scan.getWindow().getDecorView();
+        assertFalse(scan.mutual.isChecked());scan.mutual.performClick();
+        assertNotNull(find(root,"对方核对数字并同意后，将能查看本机型号、电量与充电状态。"));
+        assertTrue((scan.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0);
+        find(root,"改用手动输入").performClick();assertTrue(scan.isFinishing());
+        assertEquals(Activity.RESULT_FIRST_USER,Shadows.shadowOf(scan).getResultCode());
+    }
+    @Test @Config(qualifiers="zh-rCN-w320dp-h640dp-mdpi") public void timeAndOptions() throws Exception{
+        RuntimeEnvironment.setFontScale(1.3f);
+        Main a=start();
+        ScheduleDialog s=new ScheduleDialog(a);s.show();dialog("本机发送计划",false);
+        s.dayTime.performClick();
+        AlertDialog d=dialog("白天开始时间",false);
+        View root=d.getWindow().getDecorView();
+        NumberPicker hour=(NumberPicker)((ViewGroup)find(root,"小时").getParent()).getChildAt(1);
+        NumberPicker minute=(NumberPicker)((ViewGroup)find(root,"分钟").getParent()).getChildAt(1);
+        hour.setValue(8);minute.setValue(25);d.getButton(-1).performClick();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(505,s.day);assertEquals("08:25",s.dayTime.getText().toString());
+        s.nightTime.performClick();dialog("夜间开始时间",false).getButton(-2).performClick();
+        assertEquals(1380,s.night);
+        find(s.dialog.getWindow().getDecorView(),"恢复默认").performClick();assertEquals(420,s.day);
+        s.dialog.dismiss();
+        a.guide();dialog("隐私与使用说明",false).dismiss();
+        UpdateDialog.show(a);d=dialog("版本更新",false);
+        assertNotNull(find(d.getWindow().getDecorView(),"立即检查"));d.dismiss();
+        seed(a);a.entry(first);dialog("修改备注",true).dismiss();
+        a.cards.get(0).disclosure.performClick();open(a,"移除设备");
+        d=dialog("移除设备？",false);d.getButton(-2).performClick();
+        assertEquals(2,Devices.peers(a.p).size());
+    }
     @Test public void deviceDetails() throws Exception {
         Main a=start();seed(a);measure(a,360);
         assertEquals(2,a.cards.size()); Main.Card firstCard=a.cards.get(0);

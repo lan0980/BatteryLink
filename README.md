@@ -30,6 +30,8 @@
 
 在任一页面点底部当前选中的栏目可返回顶部。展开状态和滚动位置会在切换栏目时保留。低电量会标出文字和暖色数字，超过 75 分钟未上报会标记过期。
 
+从 2.5 开始，三个主页面、扫码配对、时间选择和应用内弹窗使用统一的哑光毛玻璃样式。配对码有误时，提示会出现在输入框下方。相机权限、通知权限和安装确认界面由 Android 提供。
+
 ## 自动更新
 
 从 2.3 开始，两端都可以点首页右上角「更新 · 版本号」。默认每天检查一次，支持改成每 30 分钟一次或关闭。也可以点「立即检查」。每台手机单独设置，无需开启电量共享。
@@ -42,7 +44,7 @@
 
 ## 发送时间与省电设置
 
-发送手机打开「设置 → 发送时间与间隔」。点左侧时间改起点，右侧填每隔多少分钟发一次。点「保存」后按发送手机的本地时间运行。白天和夜间可以跨午夜。
+发送手机打开「设置 → 发送时间与间隔」。点左侧时间，分别选择小时和分钟，点「确定」。右侧填每隔多少分钟发一次。点「保存」后按发送手机的本地时间运行。白天和夜间可以跨午夜。
 
 | 默认时段 | 间隔 | 计划条数 |
 |---|---|---|
@@ -113,7 +115,7 @@
 2. 先运行以下命令核对签名、包名、版本号和 SHA-256。将示例中的版本号和路径换成实际值。
 
    ```powershell
-   ./release.ps1 -Sdk 'E:\Android\Sdk' -Apk ./out/BatteryLink.apk -Notes ./releases/v2.4.md
+   ./release.ps1 -Sdk 'E:\Android\Sdk' -Apk ./out/BatteryLink.apk -Notes ./releases/v2.5.md
    ```
 
 3. 用项目所有者账号登录 GitHub CLI，确认本地工作区干净且当前提交与远程 main 一致。在同一命令末尾加上 `-Publish` 后执行即可创建正式版本，上传 BatteryLink.apk 和 SHA256SUMS.txt。发布后用未登录的浏览器核对固定下载链接与文件校验值。
@@ -122,7 +124,7 @@
 
 ### 界面测试
 
-`tests/ui/UiTest.java` 使用 JUnit 4.13.2 和 Robolectric 4.14.1。测试运行在主机 JVM，需将应用编译出的 classes、ZXing 和 Robolectric 测试依赖放在测试类路径上，通过 `com/android/tools/test_config.properties` 指定构建的 APK 和清单。测试使用模拟设备记录，在 Android 8.0 和 15 上分别检查导航、详情、发送计划、确认对话框以及 320 dp 宽度下的放大字体。无需连接手机，不会发送电量消息。
+`tests/ui/UiTest.java` 使用 JUnit 4.13.2 和 Robolectric 4.14.1。测试运行在主机 JVM，需将应用编译出的 classes、ZXing 和 Robolectric 测试依赖放在测试类路径上，通过 `com/android/tools/test_config.properties` 指定构建的 APK 和清单。测试使用模拟设备记录，在 Android 8.0 和 15 上分别检查导航、详情、扫码页切换至手动输入、配对码与互看确认、发送计划和时间选择、版本更新，以及 320 dp 宽度下的放大字体和弹窗按钮位置。无需连接手机，不会发送电量消息。
 
 ### 更新逻辑测试
 
@@ -132,5 +134,5 @@ Android 系统自带 org.json。电脑上单独测试更新逻辑时，将 org.j
 New-Item -ItemType Directory -Force out | Out-Null
 javac --release 8 -encoding UTF-8 -cp $json -d out src/Release.java tests/ReleaseChecks.java
 java -cp "out;$json" io.lan.batterylink.ReleaseChecks
-java -cp "out;$json" io.lan.batterylink.ReleaseChecks 2.4
+java -cp "out;$json" io.lan.batterylink.ReleaseChecks 2.5
 ```
